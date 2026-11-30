@@ -59,8 +59,9 @@ class Crawler:
                 elif response.status_code in (401, 403, 429):
                     parser.parse(["User-agent: *", "Disallow: /"])
                     self.logs.append(
-                        f"robots.txt returned HTTP {response.status_code} for {origin}; "
-                        "the host is paused rather than assuming permission."
+                        f"Robots policy unavailable for {origin}: robots.txt returned HTTP {response.status_code}. "
+                        "The host is paused because permission could not be verified; this response does not establish "
+                        "an explicit Disallow rule, and WebScout will not attempt to bypass the restriction."
                     )
                 elif response.status_code in (404, 410) or 400 <= response.status_code < 500:
                     # A missing robots file (or ordinary unavailable 4xx response) is
