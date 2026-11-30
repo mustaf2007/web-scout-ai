@@ -25,3 +25,4 @@ libxrender1
 libxshmfence1
 libxss1
 libxtst6
+tesseract-ocr
