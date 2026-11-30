@@ -9,6 +9,24 @@ from .statistics import extract_statistical_observations
 from .ocr_tables import extract_ocr_table_candidates
 
 
+
+def get_available_ocr_languages() -> list[str]:
+    """Return installed Tesseract recognition languages, excluding orientation-only data."""
+    if not shutil.which("tesseract"):
+        return []
+    try:
+        import pytesseract
+        languages = pytesseract.get_languages(config="")
+    except Exception:
+        return []
+    return sorted({
+        language
+        for language in languages
+        if isinstance(language, str)
+        and re.fullmatch(r"[A-Za-z0-9_]{1,32}", language)
+        and language.lower() != "osd"
+    })
+
 def _ocr_scanned_pages(
     content: bytes,
     pages: list[dict[str, Any]],
@@ -39,6 +57,19 @@ def _ocr_scanned_pages(
         from PIL import Image
     except ImportError as exc:
         warnings.append(f"OCR dependencies are unavailable: {type(exc).__name__}: {exc}")
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
+
+    available_languages = get_available_ocr_languages()
+    requested_languages = language.split("+")
+    if available_languages and any(code not in available_languages for code in requested_languages):
+        missing = [code for code in requested_languages if code not in available_languages]
+        warnings.append(
+            "OCR language data is not installed for: "
+            + ", ".join(missing)
+            + ". Available languages: "
+            + ", ".join(available_languages)
+            + "."
+        )
         return pages, ocr_pages, attempted_pages, table_candidates, warnings
 
     try:
