@@ -9,7 +9,7 @@ import httpx
 
 from .extract import extract_page, discover_links
 from .documents import extract_pdf_document
-from .discovery import discover_feed_urls, parse_feed, parse_sitemap_locations
+from .discovery import discover_feed_urls, parse_feed, parse_json_document, parse_sitemap_locations
 from .diagnostics import classify_http_response
 from .planner import score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
