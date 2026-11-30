@@ -308,3 +308,38 @@ def test_image_metadata_extraction_does_not_run_ocr_by_default():
     assert result["image_ocr_status"] == "disabled"
     assert result["text"] == ""
     assert result["image_ocr_attempted_pages"] == []
+
+
+
+def test_multipage_tiff_ocr_obeys_frame_limit(monkeypatch):
+    import sys
+    import types
+    from io import BytesIO
+    from PIL import Image
+
+    frames = [Image.new("RGB", (40, 30), "white") for _ in range(3)]
+    buffer = BytesIO()
+    frames[0].save(buffer, format="TIFF", save_all=True, append_images=frames[1:])
+    calls = []
+    monkeypatch.setattr("webscout.documents.get_available_ocr_languages", lambda: ["eng"])
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(
+            image_to_string=lambda image, lang, timeout: calls.append(lang) or "Frame text"
+        ),
+    )
+
+    result = extract_image_document(
+        buffer.getvalue(),
+        "https://example.org/multipage.tiff",
+        ocr_enabled=True,
+        ocr_language="eng",
+        max_pages=1,
+    )
+
+    assert result["image_format"] == "TIFF"
+    assert result["image_frame_count"] == 3
+    assert result["image_ocr_pages"] == [1]
+    assert len(calls) == 1
+    assert any("Only the first 1 of 3 image frames" in warning for warning in result["image_ocr_warnings"])
