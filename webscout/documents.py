@@ -39,7 +39,7 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
         )
 
     combined_text = "\n\n".join(
-        f"[Page {item['page']}]\\n{item['text']}" for item in page_text
+        f"[Page {item['page']}]\n{item['text']}" for item in page_text
     )
     title = str(metadata.get("Title") or "").strip()
     return {
