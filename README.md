@@ -4,13 +4,13 @@ WebScout AI collects publicly accessible HTML pages and linked PDF documents int
 
 ## Current capabilities
 
-- Public HTTP(S) crawling with same-host discovery, explicit page/depth limits and robots.txt checks.
+- Public HTTP(S) crawling with same-host discovery, explicit page/depth limits and robots.txt checks. If robots.txt cannot be retrieved due to a server/network failure, the crawler pauses that host rather than assuming permission. A missing robots.txt (404/410) is treated as no published robots rules.
 - HTML extraction: title, description, headings, text, links, metadata, canonical URLs and HTML tables.
-- PDF text extraction and table extraction using pdfplumber when the document is publicly accessible and text/table content is extractable.
+- PDF text extraction and table extraction using pdfplumber when the document is publicly accessible and text/table content is extractable.\n- Public sitemap discovery from Sitemap directives in robots.txt, with bounded sitemap-index traversal.\n- RSS 2.0 and Atom feed discovery from advertised alternate links, with entry-level title, URL, date and summary extraction.\n- Structured JSON endpoint collection when a public API URL is supplied or discovered as a same-host link; the original JSON payload is preserved without assuming a schema. 
 - Conservative statistical observation extraction from HTML/PDF tables, retaining indicator label, year (when a year column is identifiable), numeric value, unit (when detectable), source URL, PDF page number and original row evidence.
 - CSV/JSON exports for all collected records and separate statistical-observation exports.
 - Optional CSS selectors and optional Hugging Face plan generation.
-- Explicit handling for HTTP 403, 406 and 429; no access-control evasion.
+- Explicit handling for HTTP 401/403/406/429; no access-control evasion. After a page-level 403, WebScout may still consult a sitemap explicitly advertised in the host's public robots.txt and collect other URLs that are independently public and robots-permitted. It never retries or bypasses the denied URL.
 - SSRF protections, response-size limits, request timeouts and per-page delay.
 
 ## Architecture
@@ -24,7 +24,7 @@ Streamlit UI
   -> source-traceable records + CSV/JSON exports
 ```
 
-## Run locally
+Public API usage: supply a documented, publicly accessible JSON endpoint as a starting URL (for example, an endpoint returning `application/json`). WebScout preserves the response payload as received; it does not infer undocumented API schemas or bypass API keys, authentication or rate limits.\n\n## Run locally
 
 Python 3.11+:
 
@@ -44,7 +44,7 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 ## PDF limitations
 
 - A PDF is processed only when the host returns it successfully and its size is within the configured limit.
-- HTTP 403/406/429 responses are reported, not bypassed.
+- HTTP 401/403/406/429 responses are reported, not bypassed. A 403 is not retried through browser impersonation or other evasion techniques.\n- Public sitemap/feed discovery only follows URLs that pass URL-safety and robots checks; same-host restrictions remain in force.\n- JSON API support means collecting a documented public JSON endpoint supplied by the user; WebScout does not discover private API endpoints or reverse-engineer protected services.
 - Text extraction does not perform OCR. Scanned/image-only PDFs may have no extractable text.
 - PDF table extraction is heuristic and may not preserve complex merged cells, multi-level headers, charts or footnotes.
 - Statistical observations are candidate records, not verified official statistics. Check each row's evidence, source URL, page number, year and unit before analysis or publication.
@@ -68,4 +68,4 @@ Tests use mocked HTTP responses and parser fixtures; they do not establish succe
 
 ## Known limitations
 
-This is a research-oriented foundation, not a production-certified autonomous agent. It does not yet include OCR, JavaScript-rendered browser crawling, search-engine discovery, persistent job queues, user accounts, multi-tenancy, scheduling or a database-backed history.
+This is a research-oriented foundation, not a production-certified autonomous agent. It does not yet include OCR, JavaScript-rendered browser crawling, search-engine discovery, automatic API schema discovery, persistent job queues, user accounts, multi-tenancy, scheduling or a database-backed history.

@@ -22,13 +22,25 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
         result["text"] = " ".join(soup.get_text(" ", strip=True).split())[:30_000]
     if "links" in fields:
         result["links"] = [urljoin(url, a.get("href")) for a in soup.find_all("a", href=True)][:200]
+    table_nodes = soup.find_all("table")[:20]
     raw_tables = [
         [[cell.get_text(" ", strip=True) for cell in row.find_all(["th", "td"])] for row in table.find_all("tr")]
-        for table in soup.find_all("table")[:20]
+        for table in table_nodes
     ]
+    table_titles = []
+    for table in table_nodes:
+        caption = table.find("caption")
+        preceding = table.find_previous(["h1", "h2", "h3", "h4"])
+        table_titles.append(
+            caption.get_text(" ", strip=True) if caption
+            else preceding.get_text(" ", strip=True) if preceding else ""
+        )
     if "tables" in fields:
         result["tables"] = raw_tables
-    result["statistical_observations"] = extract_statistical_observations(raw_tables, url)
+        result["table_titles"] = table_titles
+    result["statistical_observations"] = extract_statistical_observations(
+        raw_tables, url, table_titles=table_titles
+    )
     if "canonical" in fields:
         canonical = soup.find("link", rel="canonical")
         result["canonical"] = urljoin(url, canonical.get("href")) if canonical and canonical.get("href") else url

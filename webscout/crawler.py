@@ -1,11 +1,16 @@
 from __future__ import annotations
+
 import time
 from collections import deque
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
+
 import httpx
+
 from .extract import extract_page, discover_links
 from .documents import extract_pdf_document
+from .discovery import discover_feed_urls, parse_feed, parse_json_document, parse_sitemap_locations
+from .diagnostics import classify_http_response
 from .planner import score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
@@ -23,6 +28,7 @@ class Crawler:
         self._client = client
         self._sleep = sleep
         self._robots_cache: dict[str, RobotFileParser] = {}
+        self._sitemap_cache: dict[str, list[str]] = {}
         self.logs: list[str] = []
 
     def _robots_allowed(self, url: str) -> bool:
@@ -32,22 +38,114 @@ class Crawler:
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin not in self._robots_cache:
             parser = RobotFileParser()
-            parser.set_url(f"{origin}/robots.txt")
+            robots_url = f"{origin}/robots.txt"
+            parser.set_url(robots_url)
+            self._sitemap_cache[origin] = []
             try:
-                response = self._client.get(parser.url, timeout=min(self.config.timeout_seconds, 8.0), follow_redirects=False)
+                response = self._client.get(
+                    robots_url,
+                    timeout=min(self.config.timeout_seconds, 8.0),
+                    follow_redirects=False,
+                )
                 if response.status_code == 200:
-                    parser.parse(response.text.splitlines())
-                else:
+                    lines = response.text.splitlines()
+                    parser.parse(lines)
+                    self._sitemap_cache[origin] = [
+                        line.split(":", 1)[1].strip()
+                        for line in lines
+                        if line.strip().lower().startswith("sitemap:")
+                        and ":" in line
+                    ][:10]
+                elif response.status_code in (401, 403, 429):
+                    parser.parse(["User-agent: *", "Disallow: /"])
+                    self.logs.append(
+                        f"robots.txt returned HTTP {response.status_code} for {origin}; "
+                        "the host is paused rather than assuming permission."
+                    )
+                elif response.status_code in (404, 410) or 400 <= response.status_code < 500:
+                    # A missing robots file (or ordinary unavailable 4xx response) is
+                    # not a robots prohibition. The target URL is still checked separately.
                     parser.parse(["User-agent: *", "Allow: /"])
-            except Exception:
-                parser.parse(["User-agent: *", "Allow: /"])
+                else:
+                    # Robots unavailable due to server/network failure: fail closed.
+                    parser.parse(["User-agent: *", "Disallow: /"])
+                    self.logs.append(
+                        f"Could not verify robots.txt for {origin}; requests to this host "
+                        "are paused for safety."
+                    )
+            except Exception as exc:
+                parser.parse(["User-agent: *", "Disallow: /"])
+                self.logs.append(
+                    f"Could not retrieve robots.txt for {origin} "
+                    f"({type(exc).__name__}); requests to this host are paused for safety."
+                )
             self._robots_cache[origin] = parser
         return self._robots_cache[origin].can_fetch(USER_AGENT, url)
+
+    def _sitemap_page_urls(self, origin: str, host_allowlist: set[str]) -> list[str]:
+        """Discover a bounded set of URLs from sitemap locations advertised in robots.txt."""
+        results: list[str] = []
+        pending = list(self._sitemap_cache.get(origin, []))
+        seen_sitemaps: set[str] = set()
+        while pending and len(results) < 200 and len(seen_sitemaps) < 5:
+            sitemap_url = pending.pop(0)
+            if sitemap_url in seen_sitemaps:
+                continue
+            seen_sitemaps.add(sitemap_url)
+            try:
+                safe_sitemap = validate_public_url(sitemap_url)
+                if self.config.same_host_only and urlsplit(safe_sitemap).hostname not in host_allowlist:
+                    self.logs.append(f"Skipped off-domain sitemap: {safe_sitemap}")
+                    continue
+                if not self._robots_allowed(safe_sitemap):
+                    self.logs.append(f"Robots.txt disallowed sitemap: {safe_sitemap}")
+                    continue
+                response = self._client.get(
+                    safe_sitemap,
+                    timeout=self.config.timeout_seconds,
+                    follow_redirects=False,
+                )
+                if response.status_code != 200:
+                    category, guidance = classify_http_response(response.status_code)
+                    self.logs.append(
+                        f"Sitemap discovery {category} (HTTP {response.status_code}): "
+                        f"{safe_sitemap}. {guidance}"
+                    )
+                    self._sleep(self.config.delay_seconds)
+                    continue
+                if len(response.content) > self.config.max_response_bytes:
+                    self.logs.append(f"Skipped oversized sitemap ({len(response.content)} bytes): {safe_sitemap}")
+                    self._sleep(self.config.delay_seconds)
+                    continue
+                page_urls, child_sitemaps = parse_sitemap_locations(response.content, limit=200)
+                self._sleep(self.config.delay_seconds)
+                for candidate in page_urls:
+                    try:
+                        safe_candidate = validate_public_url(candidate)
+                    except UnsafeURLError:
+                        continue
+                    if self.config.same_host_only and urlsplit(safe_candidate).hostname not in host_allowlist:
+                        continue
+                    if safe_candidate not in results:
+                        results.append(safe_candidate)
+                for child in child_sitemaps:
+                    if child not in seen_sitemaps and len(pending) < 10:
+                        pending.append(child)
+            except Exception as exc:
+                self.logs.append(
+                    f"Sitemap discovery failed for {sitemap_url}: {type(exc).__name__}: {exc}"
+                )
+        if results:
+            self.logs.append(f"Sitemap discovery found {len(results)} candidate public URLs at {origin}.")
+        return results
 
     def run(self, start_urls: list[str], plan: ExtractionPlan) -> list[dict]:
         owned_client = self._client is None
         client = self._client or httpx.Client(
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,application/pdf"},
+            headers={
+                "User-Agent": USER_AGENT,
+                "Accept": "text/html,application/xhtml+xml,application/pdf,application/rss+xml,application/atom+xml,application/xml",
+            },
             timeout=self.config.timeout_seconds,
             follow_redirects=False,
         )
@@ -61,6 +159,7 @@ class Crawler:
                 self.logs.append(f"Blocked start URL {raw!r}: {exc}")
         visited, records = set(), []
         host_allowlist = {urlsplit(u).hostname for u, _ in queue}
+        discovered_hosts: set[str] = set()
         try:
             while queue and len(visited) < self.config.max_pages:
                 url, depth = queue.popleft()
@@ -80,30 +179,41 @@ class Crawler:
                         if not target:
                             self.logs.append(f"Redirect without Location: {url}")
                             continue
-                        from urllib.parse import urljoin
                         safe_target = validate_public_url(urljoin(url, target))
                         if self.config.same_host_only and urlsplit(safe_target).hostname not in host_allowlist:
                             self.logs.append(f"Blocked cross-domain redirect: {safe_target}")
                             continue
+                        if not self._robots_allowed(safe_target):
+                            self.logs.append(f"Redirect destination disallowed by robots.txt: {safe_target}")
+                            continue
                         response = client.get(safe_target, timeout=self.config.timeout_seconds, follow_redirects=False)
                         url = safe_target
-                    if response.status_code == 403:
+
+                    if response.status_code >= 300:
+                        category, guidance = classify_http_response(response.status_code)
+                        if response.status_code == 403:
+                            prefix = f"Access denied (HTTP 403): {url}"
+                        elif response.status_code == 406:
+                            prefix = f"HTTP 406 Not Acceptable: {url}"
+                        elif response.status_code == 429:
+                            prefix = f"HTTP 429 rate limited: {url}"
+                        else:
+                            prefix = f"{category.replace('_', ' ').title()} (HTTP {response.status_code}): {url}"
                         self.logs.append(
-                            f"Access denied (HTTP 403): {url}. The target website refused "
-                            "WebScout's request. This is a site-side restriction; WebScout "
-                            "will not attempt to bypass it. Try an official public API, "
-                            "a publicly accessible page, or another source."
+                            f"{prefix}. {guidance} WebScout will not attempt to bypass restrictions "
+                            "and will not retry with evasion techniques."
                         )
-                        continue
-                    if response.status_code == 406:
-                        self.logs.append(
-                            f"HTTP 406 Not Acceptable: {url}. The server did not provide this "
-                            "document to WebScout. The application will not retry with evasion "
-                            "techniques; use an official download/API or another permitted source."
-                        )
-                        continue
-                    if response.status_code == 429:
-                        self.logs.append(f"HTTP 429 rate limited: {url}. WebScout stopped this request and will not retry aggressively.")
+                        # A denied page may still have an explicitly advertised public
+                        # sitemap. Discover only those public URLs; do not retry the denied URL.
+                        if response.status_code == 403 and depth < self.config.max_depth:
+                            host = urlsplit(url).hostname or ""
+                            origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+                            if host not in discovered_hosts:
+                                discovered_hosts.add(host)
+                                for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
+                                    if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
+                                        queue.append((sitemap_url, depth + 1))
+                        self._sleep(self.config.delay_seconds)
                         continue
                     response.raise_for_status()
                     content_type = response.headers.get("content-type", "").lower()
@@ -111,13 +221,19 @@ class Crawler:
                     if len(response.content) > self.config.max_response_bytes:
                         self.logs.append(f"Skipped oversized response ({len(response.content)} bytes): {url}")
                         continue
+
                     if is_pdf:
                         record = extract_pdf_document(response.content, url)
                     elif "html" in content_type or "text/html" in content_type:
                         record = extract_page(response.text, url, plan.fields, plan.css_selectors)
+                    elif "json" in content_type or urlsplit(url).path.lower().endswith(".json"):
+                        record = parse_json_document(response.content, url)
+                    elif any(token in content_type for token in ("rss", "atom", "xml")) or urlsplit(url).path.lower().endswith((".rss", ".atom", ".xml")):
+                        record = parse_feed(response.content, url)
                     else:
                         self.logs.append(f"Skipped unsupported content type {content_type or 'unknown'}: {url}")
                         continue
+
                     relevance_score, matched_terms = score_record_relevance(record, plan.goal_terms)
                     record["relevance_score"] = relevance_score
                     record["matched_goal_terms"] = matched_terms
@@ -125,13 +241,22 @@ class Crawler:
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
+
+                    host = urlsplit(url).hostname or ""
+                    origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+                    if depth < self.config.max_depth and host not in discovered_hosts and not is_pdf:
+                        discovered_hosts.add(host)
+                        for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
+                            if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
+                                queue.append((sitemap_url, depth + 1))
                     if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and not is_pdf:
-                        for link in discover_links(response.text, url):
+                        feed_urls = discover_feed_urls(response.text, url) if "html" in content_type else []
+                        for link in discover_links(response.text, url) + feed_urls:
                             try:
                                 safe_link = validate_public_url(link)
                             except UnsafeURLError:
                                 continue
-                            if safe_link not in visited:
+                            if safe_link not in visited and len(visited) + len(queue) < self.config.max_pages:
                                 queue.append((safe_link, depth + 1))
                 except Exception as exc:
                     self.logs.append(f"Failed {url}: {type(exc).__name__}: {exc}")
