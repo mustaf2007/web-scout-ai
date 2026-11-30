@@ -26,18 +26,19 @@ with st.sidebar:
     delay = st.slider("Delay per page (seconds)", 0.5, 10.0, 1.0, 0.5)
     obey_robots = st.checkbox("Respect robots.txt", value=True, disabled=True)
     st.caption("robots.txt checks are always enabled in this release.")
-    st.caption("Only public HTTP(S) pages. Private/local addresses are blocked.")
-
+    st.caption("Only public HTTP(S) pages and publicly linked PDFs. Private/local addresses are blocked.")
+    st.caption("PDF text and tables are extracted when the server permits access.")
+    
 goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
 urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
 with st.expander("Advanced extraction fields"):
-    selected_fields = st.multiselect("Fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text"])
+    selected_fields = st.multiselect("Fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
     selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}", help='Example: {"publication_date":"time[datetime]","author":".author"}')
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
     if not urls:
-        st.error("Enter at least one starting URL.")
+        st.error("Enter at least one URL.")
     elif len(urls) > 10:
         st.error("For this release, provide no more than 10 starting URLs per run.")
     else:
@@ -49,13 +50,13 @@ if st.button("Start collection", type="primary", use_container_width=True):
                 os.environ["HF_TOKEN"] = str(st.secrets["HF_TOKEN"])
             if "HF_MODEL" in st.secrets and st.secrets["HF_MODEL"]:
                 os.environ["HF_MODEL"] = str(st.secrets["HF_MODEL"])
-            with st.spinner("Preparing extraction plan and collecting public pages…"):
+            with st.spinner("Preparing extraction plan and collecting public pages and documents…"):
                 plan, planner_status = build_plan(goal or "Extract useful page information")
                 if selected_fields:
                     plan.fields = selected_fields
                 if selectors:
                     plan.css_selectors = selectors
-                config = CrawlConfig(max_pages=max_pages, max_depth=max_depth, delay_seconds=delay, obey_robots=True)
+                config = CrawlConfig(max_pages=max_pages, max_depth=max_depth, delay_seconds=delay, obey_robots=True, max_response_bytes=5_000_000)
                 crawler = Crawler(config)
                 records = crawler.run(urls, plan)
             st.session_state["records"] = records
@@ -69,30 +70,53 @@ records = st.session_state.get("records", [])
 if records:
     st.divider()
     st.subheader("Collection results")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Pages collected", len(records))
+    observations = [item for record in records for item in record.get("statistical_observations", [])]
+    pdf_records = [record for record in records if record.get("document_type") == "pdf"]
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Pages / documents", len(records))
     c2.metric("Unique source URLs", len({r.get("source_url") for r in records}))
-    c3.metric("Extraction mode", "AI-assisted" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
+    c3.metric("PDF documents", len(pdf_records))
+    c4.metric("Tabular observations", len(observations))
+    c5, c6 = st.columns(2)
+    c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
+    c6.metric("Source traceability", "Enabled")
     st.caption(st.session_state.get("planner_status", ""))
-    df = pd.DataFrame(records)
-    st.dataframe(df, use_container_width=True, hide_index=True)
-    a, b = st.columns(2)
-    a.download_button("Download CSV", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
-    b.download_button("Download JSON", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
-    with st.expander("Crawler logs"):
-        st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
+    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Crawler logs"])
+    with tabs[0]:
+        df = pd.DataFrame(records)
+        st.dataframe(df, use_container_width=True, hide_index=True)
+        a, b = st.columns(2)
+        a.download_button("Download all records (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
+        b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
+    with tabs[1]:
+        if observations:
+            obs_df = pd.DataFrame(observations)
+            st.dataframe(obs_df, use_container_width=True, hide_index=True)
+            a, b = st.columns(2)
+            a.download_button("Download observations (CSV)", obs_df.to_csv(index=False).encode("utf-8-sig"), "webscout_statistical_observations.csv", "text/csv", use_container_width=True)
+            b.download_button("Download observations (JSON)", json.dumps(observations, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_statistical_observations.json", "application/json", use_container_width=True)
+        else:
+            st.info("No numeric table observations were detected. The source pages may contain narrative text, image-based tables, or tables without recognizable numeric cells.")
+    with tabs[2]:
+        if pdf_records:
+            pdf_summary = [{key: record.get(key) for key in ["title", "source_url", "page_count", "pdf_pages_with_text"]} for record in pdf_records]
+            st.dataframe(pd.DataFrame(pdf_summary), use_container_width=True, hide_index=True)
+            for index, record in enumerate(pdf_records, start=1):
+                with st.expander(f"PDF {index}: {record.get('title') or record.get('source_url')}"):
+                    st.write(f"Source: {record.get('source_url')}")
+                    st.write(f"Pages processed: {record.get('page_count', 0)}")
+                    st.text(record.get("text", "")[:12000] or "No extractable text; this may be a scanned/image-only PDF.")
+        else:
+            st.info("No PDF documents were collected in this run.")
+    with tabs[3]:
+        st.code("\\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
-    st.info("The run completed but no pages were collected. Check the URL, network response and crawler logs.")
+    st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
     logs = st.session_state.get("logs", [])
     if any("HTTP 403" in entry for entry in logs):
-        st.warning(
-            "The target website refused WebScout's request (HTTP 403). "
-            "This is a restriction imposed by the website, not a Streamlit deployment failure. "
-            "WebScout does not bypass access controls. Try an official public API or another "
-            "publicly accessible source."
-        )
+        st.warning("The target website refused WebScout's request (HTTP 403). This is a site-side restriction, not a Streamlit deployment failure. WebScout does not bypass access controls.")
     with st.expander("Crawler logs"):
-        st.code("\n".join(st.session_state.get("logs", [])))
+        st.code("\\n".join(logs))
 
 st.divider()
 st.caption("WebScout AI · Public-web collection only · Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.")
