@@ -9,10 +9,10 @@ import httpx
 
 from .extract import extract_page, discover_links
 from .documents import extract_pdf_document
-from .discovery import discover_feed_urls, parse_sitemap_locations
+from .discovery import discover_feed_urls, parse_feed, parse_sitemap_locations
 from .engines import extract_response, UnsupportedDocumentType
 from .diagnostics import classify_http_response
-from .planner import score_record_relevance
+from .planner import prioritize_discovered_urls, score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
 
@@ -119,7 +119,16 @@ class Crawler:
                     self.logs.append(f"Skipped oversized sitemap ({len(response.content)} bytes): {safe_sitemap}")
                     self._sleep(self.config.delay_seconds)
                     continue
-                page_urls, child_sitemaps = parse_sitemap_locations(response.content, limit=200)
+                try:
+                    page_urls, child_sitemaps = parse_sitemap_locations(response.content, limit=200)
+                except ValueError:
+                    # Some publishers advertise RSS/Atom feeds in a Sitemap: directive.
+                    feed_record = parse_feed(response.content, safe_sitemap)
+                    page_urls = [entry.get("url", "") for entry in feed_record.get("feed_entries", []) if entry.get("url")]
+                    child_sitemaps = []
+                    self.logs.append(
+                        f"Recognized RSS/Atom feed advertised as a sitemap; using {len(page_urls)} feed entries: {safe_sitemap}"
+                    )
                 self._sleep(self.config.delay_seconds)
                 for candidate in page_urls:
                     try:
@@ -219,12 +228,12 @@ class Crawler:
                         )
                         # A denied page may still have an explicitly advertised public
                         # sitemap. Discover only those public URLs; do not retry the denied URL.
-                        if response.status_code == 403 and depth < self.config.max_depth:
+                        if response.status_code == 403 and depth < self.config.max_depth and self.config.discovery_mode != "seed_only":
                             host = urlsplit(url).hostname or ""
                             origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
                             if host not in discovered_hosts:
                                 discovered_hosts.add(host)
-                                for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
+                                for sitemap_url in prioritize_discovered_urls(self._sitemap_page_urls(origin, host_allowlist), plan.goal_terms, self.config.discovery_mode):
                                     if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
                                         queue.append((sitemap_url, depth + 1))
                         self._sleep(self.config.delay_seconds)
@@ -320,15 +329,20 @@ class Crawler:
                     host = urlsplit(url).hostname or ""
                     origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
                     is_html = record.get("document_type") == "html"
-                    if depth < self.config.max_depth and host not in discovered_hosts and is_html:
+                    if depth < self.config.max_depth and host not in discovered_hosts and is_html and self.config.discovery_mode != "seed_only":
                         discovered_hosts.add(host)
-                        for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
+                        for sitemap_url in prioritize_discovered_urls(self._sitemap_page_urls(origin, host_allowlist), plan.goal_terms, self.config.discovery_mode):
                             if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
                                 queue.append((sitemap_url, depth + 1))
-                    if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and is_html:
+                    if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and is_html and self.config.discovery_mode != "seed_only":
                         html_body = getattr(response, "text", "") or ""
                         feed_urls = discover_feed_urls(html_body, url)
-                        for link in discover_links(html_body, url) + feed_urls:
+                        candidates = prioritize_discovered_urls(
+                            discover_links(html_body, url) + feed_urls,
+                            plan.goal_terms,
+                            self.config.discovery_mode,
+                        )
+                        for link in candidates:
                             try:
                                 safe_link = validate_public_url(link)
                             except UnsafeURLError:
