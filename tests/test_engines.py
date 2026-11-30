@@ -1,0 +1,86 @@
+from io import BytesIO
+
+from docx import Document
+from openpyxl import Workbook
+from pptx import Presentation
+from pptx.util import Inches
+
+from webscout.engines import extract_response, UnsupportedDocumentType
+from webscout.models import ExtractionPlan
+
+
+def _extract(content, mime, url):
+    return extract_response(
+        content,
+        mime,
+        url,
+        ExtractionPlan(fields=["title", "text", "tables"]),
+        html_extractor=lambda html, source, fields, selectors: {
+            "source_url": source, "document_type": "html", "title": "HTML fixture"
+        },
+        pdf_extractor=lambda body, source: {
+            "source_url": source, "document_type": "pdf", "title": "PDF fixture"
+        },
+    )
+
+
+def test_csv_engine_extracts_rows_and_provenance():
+    result = _extract(b"Indicator,2025\nGDP growth,3.1%\n", "text/csv", "https://example.org/data.csv")
+    assert result["document_type"] == "csv"
+    assert result["tables"][0][1] == ["GDP growth", "3.1%"]
+    assert result["provenance"]["extraction_method"] == "csv"
+
+
+def test_xlsx_engine_extracts_named_worksheets():
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "GDP"
+    sheet.append(["Indicator", "2025"])
+    sheet.append(["Growth", 3.1])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    result = _extract(buffer.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "https://example.org/data.xlsx")
+    assert result["document_type"] == "xlsx"
+    assert result["sheets"][0]["title"] == "GDP"
+    assert result["sheets"][0]["rows"][1] == ["Growth", "3.1"]
+
+
+def test_docx_engine_extracts_paragraphs_and_tables():
+    document = Document()
+    document.add_paragraph("Somalia economic outlook")
+    table = document.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Year"
+    table.cell(0, 1).text = "2025"
+    buffer = BytesIO()
+    document.save(buffer)
+    result = _extract(buffer.getvalue(), "", "https://example.org/report.docx")
+    assert result["document_type"] == "docx"
+    assert "Somalia economic outlook" in result["text"]
+    assert result["tables"][0][0] == ["Year", "2025"]
+
+
+def test_pptx_engine_extracts_slide_text():
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    textbox = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1))
+    textbox.text = "Economic performance"
+    buffer = BytesIO()
+    presentation.save(buffer)
+    result = _extract(buffer.getvalue(), "", "https://example.org/briefing.pptx")
+    assert result["document_type"] == "pptx"
+    assert result["slide_count"] == 1
+    assert "Economic performance" in result["text"]
+
+
+def test_pdf_signature_is_detected_without_mime_type():
+    result = _extract(b"%PDF-fixture", "application/octet-stream", "https://example.org/file.bin")
+    assert result["document_type"] == "pdf"
+
+
+def test_unknown_content_type_is_reported_as_unsupported():
+    try:
+        _extract(b"binary-data", "application/octet-stream", "https://example.org/file.bin")
+    except UnsupportedDocumentType as exc:
+        assert "Unsupported content type" in str(exc)
+    else:
+        raise AssertionError("Expected unsupported content type")
