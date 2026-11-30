@@ -17,7 +17,7 @@ It is designed to maximize coverage of publicly accessible resources—not to by
 
 ### Extraction engines
 - HTML: titles, descriptions, headings, text, links, metadata, canonical URLs and tables. Optional browser mode extracts the rendered DOM when scripts populate the page.
-- PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable. Optional Tesseract OCR can recover text from image-only pages.
+- PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable. Optional Tesseract OCR can recover text from image-only pages and infer review-only table candidates from OCR word positions.
 - CSV: delimited rows and columns.
 - Excel XLSX: worksheet names and cell values.
 - Word DOCX: paragraphs and tables.
@@ -81,7 +81,8 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - OCR is limited to five scanned pages per PDF, 150 DPI, a maximum of 20 million rendered pixels per page and a 30-second Tesseract timeout per page.
 - English (eng) is the default language. Other languages require their Tesseract trained-data packages to be installed in the deployment image; the language field accepts installed Tesseract language codes such as ara or combinations such as eng+ara.
 - OCR text is labelled by page and extraction method. OCR warnings and processed page numbers are preserved in the record.
-- OCR recovers page text only. It does not reconstruct scanned tables into structured table cells or guarantee accurate recognition. Verify names, numbers, dates and units against the original PDF.
+- Optional **Recover table candidates from scanned PDFs (experimental)** uses Tesseract word positions and spacing to infer rows and columns. Candidates preserve page/source provenance, OCR confidence and explicit review warnings. They are not promoted to statistical observations automatically.
+- OCR table reconstruction is heuristic: it does not preserve borders, merged cells, multi-level headers or complex layouts reliably. Verify every cell against the original PDF before analysis or publication.
 
 ## Known limitations
 

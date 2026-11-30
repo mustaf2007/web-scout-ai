@@ -6,6 +6,7 @@ from io import BytesIO
 from typing import Any
 
 from .statistics import extract_statistical_observations
+from .ocr_tables import extract_ocr_table_candidates
 
 
 def _ocr_scanned_pages(
@@ -16,26 +17,29 @@ def _ocr_scanned_pages(
     language: str,
     dpi: int,
     max_pixels_per_page: int = 20_000_000,
-) -> tuple[list[dict[str, Any]], list[int], list[int], list[str]]:
+    extract_tables: bool = False,
+    source_url: str = "",
+) -> tuple[list[dict[str, Any]], list[int], list[int], list[dict[str, Any]], list[str]]:
     """OCR only pages without an extractable text layer, with strict resource bounds."""
     warnings: list[str] = []
     ocr_pages: list[int] = []
     attempted_pages: list[int] = []
+    table_candidates: list[dict[str, Any]] = []
     if not any(not item["text"].strip() for item in pages):
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
     if not re.fullmatch(r"[A-Za-z0-9_+]{1,32}", language):
         warnings.append("OCR language code is invalid; use installed Tesseract language codes only.")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
     if not shutil.which("tesseract"):
         warnings.append("OCR was requested but the Tesseract executable is unavailable.")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
     try:
         import fitz
         import pytesseract
         from PIL import Image
     except ImportError as exc:
         warnings.append(f"OCR dependencies are unavailable: {type(exc).__name__}: {exc}")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
 
     try:
         with fitz.open(stream=content, filetype="pdf") as document:
@@ -65,6 +69,26 @@ def _ocr_scanned_pages(
                     continue
                 image = Image.open(BytesIO(pixmap.tobytes("png")))
                 attempted_pages.append(page_index + 1)
+                if extract_tables:
+                    try:
+                        from pytesseract import Output
+                        word_data = pytesseract.image_to_data(
+                            image,
+                            lang=language,
+                            output_type=Output.DICT,
+                            timeout=30,
+                        )
+                        table_candidates.extend(
+                            extract_ocr_table_candidates(
+                                word_data,
+                                source_url=source_url,
+                                page_number=page_index + 1,
+                            )
+                        )
+                    except Exception as exc:
+                        warnings.append(
+                            f"OCR table detection failed on page {page_index + 1}: {type(exc).__name__}: {exc}"
+                        )
                 try:
                     extracted = pytesseract.image_to_string(
                         image,
@@ -80,10 +104,10 @@ def _ocr_scanned_pages(
                     item["text"] = extracted[:12000]
                     item["extraction_method"] = "tesseract_ocr"
                     ocr_pages.append(page_index + 1)
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
     except Exception as exc:
         warnings.append(f"PDF OCR could not process this document: {type(exc).__name__}: {exc}")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
 
 
 def extract_pdf_document(
@@ -95,6 +119,7 @@ def extract_pdf_document(
     ocr_max_pages: int = 10,
     ocr_language: str = "eng",
     ocr_dpi: int = 150,
+    ocr_extract_tables: bool = False,
 ) -> dict[str, Any]:
     """Extract PDF text and tables; optionally OCR image-only pages.
 
@@ -134,14 +159,17 @@ def extract_pdf_document(
     native_text_page_count = sum(bool(item["text"].strip()) for item in page_text)
     ocr_pages: list[int] = []
     ocr_attempted_pages: list[int] = []
+    ocr_table_candidates: list[dict[str, Any]] = []
     ocr_warnings: list[str] = []
     if ocr_scanned:
-        page_text, ocr_pages, ocr_attempted_pages, ocr_warnings = _ocr_scanned_pages(
+        page_text, ocr_pages, ocr_attempted_pages, ocr_table_candidates, ocr_warnings = _ocr_scanned_pages(
             content,
             page_text,
             max_pages=max(0, min(int(ocr_max_pages), 20)),
             language=ocr_language,
             dpi=max(100, min(int(ocr_dpi), 250)),
+            extract_tables=ocr_extract_tables,
+            source_url=source_url,
         )
 
     title = str(metadata.get("Title") or "").strip()
@@ -175,6 +203,7 @@ def extract_pdf_document(
         "pdf_ocr_pages": ocr_pages,
         "pdf_ocr_attempted_pages": ocr_attempted_pages,
         "pdf_ocr_page_count": len(ocr_pages),
+        "pdf_ocr_table_candidates": ocr_table_candidates[:100],
         "pdf_ocr_status": "completed" if ocr_pages else ("warnings" if ocr_warnings else ("no_text_recognized" if ocr_attempted_pages else ("no_scanned_pages" if ocr_scanned else "disabled"))),
         "pdf_ocr_warnings": ocr_warnings,
         "pdf_page_extraction": page_text,
