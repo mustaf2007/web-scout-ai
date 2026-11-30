@@ -151,12 +151,14 @@ class Crawler:
         ocr_max_pages: int = 10,
         ocr_language: str = "eng",
         ocr_extract_tables: bool = False,
+        ocr_images: bool = False,
+        ocr_image_max_pages: int = 5,
     ) -> list[dict]:
         owned_client = self._client is None
         client = self._client or httpx.Client(
             headers={
                 "User-Agent": USER_AGENT,
-                "Accept": "text/html,application/xhtml+xml,application/pdf,application/rss+xml,application/atom+xml,application/xml",
+                "Accept": "text/html,application/xhtml+xml,application/pdf,application/rss+xml,application/atom+xml,application/xml,image/png,image/jpeg,image/tiff",
             },
             timeout=self.config.timeout_seconds,
             follow_redirects=False,
@@ -278,6 +280,9 @@ class Crawler:
                                 )
                             ),
                             response_text=response_text,
+                            image_ocr=ocr_images,
+                            image_ocr_language=ocr_language,
+                            image_ocr_max_pages=ocr_image_max_pages,
                         )
                     except UnsupportedDocumentType as exc:
                         self.logs.append(f"{exc}: {url}")
@@ -288,6 +293,12 @@ class Crawler:
 
                     for warning in record.get("pdf_ocr_warnings", []):
                         self.logs.append(f"PDF OCR warning for {url}: {warning}")
+                    for warning in record.get("image_ocr_warnings", []):
+                        self.logs.append(f"Image OCR warning for {url}: {warning}")
+                    if record.get("image_ocr_pages"):
+                        self.logs.append(
+                            f"Image OCR extracted text from {len(record['image_ocr_pages'])} frame(s) in {url}."
+                        )
                     if record.get("pdf_ocr_page_count", 0):
                         self.logs.append(
                             f"PDF OCR extracted {record['pdf_ocr_page_count']} scanned page(s) from {url}."
