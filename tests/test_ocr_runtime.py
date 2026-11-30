@@ -90,3 +90,5 @@ def test_real_tesseract_recovers_review_only_table_candidate_from_scanned_pdf():
     assert candidates[0]["source_url"] == "https://example.org/scanned-table.pdf"
     assert candidates[0]["review_status"] == "needs_review"
     assert candidates[0]["row_count"] >= 3
+    assert result["statistical_observations"] == []
+    assert result["pdf_tables"] == []
