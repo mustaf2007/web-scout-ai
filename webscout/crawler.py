@@ -56,9 +56,15 @@ class Crawler:
                         if line.strip().lower().startswith("sitemap:")
                         and ":" in line
                     ][:10]
+                elif response.status_code in (401, 403, 429):
+                    parser.parse(["User-agent: *", "Disallow: /"])
+                    self.logs.append(
+                        f"robots.txt returned HTTP {response.status_code} for {origin}; "
+                        "the host is paused rather than assuming permission."
+                    )
                 elif response.status_code in (404, 410) or 400 <= response.status_code < 500:
-                    # A missing robots file or other ordinary 4xx response is not a
-                    # robots prohibition. The target URL is still checked separately.
+                    # A missing robots file (or ordinary unavailable 4xx response) is
+                    # not a robots prohibition. The target URL is still checked separately.
                     parser.parse(["User-agent: *", "Allow: /"])
                 else:
                     # Robots unavailable due to server/network failure: fail closed.
@@ -179,9 +185,17 @@ class Crawler:
 
                     if response.status_code >= 300:
                         category, guidance = classify_http_response(response.status_code)
+                        if response.status_code == 403:
+                            prefix = f"Access denied (HTTP 403): {url}"
+                        elif response.status_code == 406:
+                            prefix = f"HTTP 406 Not Acceptable: {url}"
+                        elif response.status_code == 429:
+                            prefix = f"HTTP 429 rate limited: {url}"
+                        else:
+                            prefix = f"{category.replace('_', ' ').title()} (HTTP {response.status_code}): {url}"
                         self.logs.append(
-                            f"{category.replace('_', ' ').title()} (HTTP {response.status_code}): "
-                            f"{url}. {guidance}"
+                            f"{prefix}. {guidance} WebScout will not attempt to bypass restrictions "
+                            "or retry with evasion techniques."
                         )
                         continue
                     response.raise_for_status()
