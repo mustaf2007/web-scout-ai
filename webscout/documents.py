@@ -27,6 +27,141 @@ def get_available_ocr_languages() -> list[str]:
         and language.lower() != "osd"
     })
 
+
+def extract_image_document(
+    content: bytes,
+    source_url: str,
+    *,
+    ocr_enabled: bool = False,
+    ocr_language: str = "eng",
+    max_pages: int = 5,
+    max_pixels_per_page: int = 20_000_000,
+) -> dict[str, Any]:
+    """Extract bounded metadata and optional OCR text from public raster images."""
+    from PIL import Image, ImageOps
+
+    if not content:
+        raise ValueError("Image response is empty.")
+    try:
+        image = Image.open(BytesIO(content))
+    except Exception as exc:
+        raise ValueError(f"Image could not be decoded safely: {type(exc).__name__}: {exc}") from exc
+
+    image_format = (image.format or "unknown").upper()
+    supported_formats = {"PNG", "JPEG", "TIFF"}
+    if image_format not in supported_formats:
+        raise ValueError(f"Unsupported image format: {image_format}. Supported formats are PNG, JPEG and TIFF.")
+
+    frame_count = int(getattr(image, "n_frames", 1) or 1)
+    width, height = image.size
+    record: dict[str, Any] = {
+        "source_url": source_url,
+        "document_type": "image",
+        "title": source_url.rsplit("/", 1)[-1].split("?", 1)[0] or "Image document",
+        "image_format": image_format,
+        "image_width": width,
+        "image_height": height,
+        "image_frame_count": frame_count,
+        "image_ocr_enabled": bool(ocr_enabled),
+        "image_ocr_pages": [],
+        "image_ocr_attempted_pages": [],
+        "image_ocr_status": "disabled" if not ocr_enabled else "no_text_recognized",
+        "image_ocr_warnings": [],
+        "image_page_extraction": [],
+        "text": "",
+        "extraction_method": "pillow+tesseract" if ocr_enabled else "pillow",
+    }
+    if not ocr_enabled:
+        return record
+
+    if not re.fullmatch(r"[A-Za-z0-9_+]{1,32}", ocr_language):
+        record["image_ocr_status"] = "warnings"
+        record["image_ocr_warnings"].append("OCR language selection is invalid.")
+        return record
+
+    available_languages = get_available_ocr_languages()
+    requested_languages = ocr_language.split("+")
+    if not available_languages:
+        record["image_ocr_status"] = "warnings"
+        record["image_ocr_warnings"].append(
+            "No Tesseract recognition languages are available in this runtime."
+        )
+        return record
+    missing = [code for code in requested_languages if code not in available_languages]
+    if missing:
+        record["image_ocr_status"] = "warnings"
+        record["image_ocr_warnings"].append(
+            "OCR language data is not installed for: "
+            + ", ".join(missing)
+            + ". Available languages: "
+            + ", ".join(available_languages)
+            + "."
+        )
+        return record
+
+    try:
+        import pytesseract
+    except ImportError as exc:
+        record["image_ocr_status"] = "warnings"
+        record["image_ocr_warnings"].append(
+            f"OCR dependency is unavailable: {type(exc).__name__}: {exc}"
+        )
+        return record
+
+    page_limit = max(1, min(int(max_pages), 5))
+    processed_text: list[str] = []
+    for frame_index in range(min(frame_count, page_limit)):
+        try:
+            image.seek(frame_index)
+            frame_width, frame_height = image.size
+            if frame_width <= 0 or frame_height <= 0:
+                record["image_ocr_warnings"].append(
+                    f"OCR skipped frame {frame_index + 1}: invalid image dimensions."
+                )
+                continue
+            if frame_width * frame_height > max_pixels_per_page:
+                record["image_ocr_warnings"].append(
+                    f"OCR skipped frame {frame_index + 1}: {frame_width}x{frame_height} exceeds the {max_pixels_per_page:,}-pixel limit."
+                )
+                continue
+            # Check dimensions before copy/load so oversized pixel buffers are never decoded.
+            frame = ImageOps.exif_transpose(image.copy())
+            frame.load()
+            frame = frame.convert("RGB")
+            record["image_ocr_attempted_pages"].append(frame_index + 1)
+            extracted = pytesseract.image_to_string(
+                frame,
+                lang=ocr_language,
+                timeout=30,
+            ).strip()
+            page_record = {
+                "page": frame_index + 1,
+                "text": extracted[:12000],
+                "extraction_method": "tesseract_ocr",
+                "source_url": source_url,
+            }
+            record["image_page_extraction"].append(page_record)
+            if extracted:
+                record["image_ocr_pages"].append(frame_index + 1)
+                processed_text.append(
+                    f"[Image frame {frame_index + 1} · tesseract_ocr]\\n{extracted[:12000]}"
+                )
+        except Exception as exc:
+            record["image_ocr_warnings"].append(
+                f"OCR failed on image frame {frame_index + 1}: {type(exc).__name__}: {exc}"
+            )
+
+    if frame_count > page_limit:
+        record["image_ocr_warnings"].append(
+            f"Only the first {page_limit} of {frame_count} image frames were considered."
+        )
+    record["text"] = "\\n\\n".join(processed_text)[:60000]
+    record["image_ocr_status"] = (
+        "completed" if record["image_ocr_pages"]
+        else ("warnings" if record["image_ocr_warnings"] else "no_text_recognized")
+    )
+    return record
+
 def _ocr_scanned_pages(
     content: bytes,
     pages: list[dict[str, Any]],

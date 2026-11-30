@@ -2,6 +2,7 @@ from webscout.documents import (
     _ocr_scanned_pages,
     extract_pdf_document,
     get_available_ocr_languages,
+    extract_image_document,
 )
 
 
@@ -217,3 +218,128 @@ def test_ocr_skips_requested_language_when_trained_data_is_not_installed(monkeyp
     assert result[1] == []
     assert result[2] == []
     assert any("language data is not installed for: ara" in warning for warning in result[4])
+
+
+
+def _make_test_png():
+    from io import BytesIO
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (120, 80), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_image_ocr_extracts_text_and_preserves_source_provenance(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr("webscout.documents.get_available_ocr_languages", lambda: ["ara", "eng"])
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(image_to_string=lambda image, lang, timeout: "تقرير الصومال 2025"),
+    )
+
+    result = extract_image_document(
+        _make_test_png(),
+        "https://example.org/scanned-arabic.png",
+        ocr_enabled=True,
+        ocr_language="ara",
+    )
+
+    assert result["document_type"] == "image"
+    assert result["image_format"] == "PNG"
+    assert result["image_width"] == 120
+    assert result["image_height"] == 80
+    assert result["image_ocr_pages"] == [1]
+    assert result["image_ocr_status"] == "completed"
+    assert "تقرير الصومال 2025" in result["text"]
+    assert result["image_page_extraction"][0]["source_url"] == "https://example.org/scanned-arabic.png"
+    assert result["image_page_extraction"][0]["extraction_method"] == "tesseract_ocr"
+
+
+def test_image_ocr_respects_pixel_limit(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr("webscout.documents.get_available_ocr_languages", lambda: ["eng"])
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(image_to_string=lambda *args, **kwargs: "must not run"),
+    )
+
+    result = extract_image_document(
+        _make_test_png(),
+        "https://example.org/large.png",
+        ocr_enabled=True,
+        ocr_language="eng",
+        max_pixels_per_page=100,
+    )
+
+    assert result["image_ocr_attempted_pages"] == []
+    assert result["image_ocr_pages"] == []
+    assert result["image_ocr_status"] == "warnings"
+    assert "exceeds the 100-pixel limit" in result["image_ocr_warnings"][0]
+
+
+def test_image_ocr_reports_missing_language_data(monkeypatch):
+    monkeypatch.setattr("webscout.documents.get_available_ocr_languages", lambda: ["eng"])
+
+    result = extract_image_document(
+        _make_test_png(),
+        "https://example.org/arabic.png",
+        ocr_enabled=True,
+        ocr_language="ara",
+    )
+
+    assert result["image_ocr_status"] == "warnings"
+    assert "language data is not installed for: ara" in result["image_ocr_warnings"][0]
+
+
+def test_image_metadata_extraction_does_not_run_ocr_by_default():
+    result = extract_image_document(
+        _make_test_png(),
+        "https://example.org/photo.png",
+    )
+
+    assert result["document_type"] == "image"
+    assert result["image_ocr_status"] == "disabled"
+    assert result["text"] == ""
+    assert result["image_ocr_attempted_pages"] == []
+
+
+
+def test_multipage_tiff_ocr_obeys_frame_limit(monkeypatch):
+    import sys
+    import types
+    from io import BytesIO
+    from PIL import Image
+
+    frames = [Image.new("RGB", (40, 30), "white") for _ in range(3)]
+    buffer = BytesIO()
+    frames[0].save(buffer, format="TIFF", save_all=True, append_images=frames[1:])
+    calls = []
+    monkeypatch.setattr("webscout.documents.get_available_ocr_languages", lambda: ["eng"])
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(
+            image_to_string=lambda image, lang, timeout: calls.append(lang) or "Frame text"
+        ),
+    )
+
+    result = extract_image_document(
+        buffer.getvalue(),
+        "https://example.org/multipage.tiff",
+        ocr_enabled=True,
+        ocr_language="eng",
+        max_pages=1,
+    )
+
+    assert result["image_format"] == "TIFF"
+    assert result["image_frame_count"] == 3
+    assert result["image_ocr_pages"] == [1]
+    assert len(calls) == 1
+    assert any("Only the first 1 of 3 image frames" in warning for warning in result["image_ocr_warnings"])

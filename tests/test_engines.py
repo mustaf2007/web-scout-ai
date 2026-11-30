@@ -100,3 +100,18 @@ def test_generic_xml_is_extracted_without_assuming_it_is_a_feed():
     assert result["text"] == "Public data\nPublic data"
     assert "\\n" not in result["text"]
     assert result["provenance"]["source_url"] == "https://example.org/catalog.xml"
+
+
+
+def test_png_response_routes_to_image_extractor():
+    from PIL import Image
+    from io import BytesIO
+
+    buffer = BytesIO()
+    Image.new("RGB", (20, 10), "white").save(buffer, format="PNG")
+    result = _extract(buffer.getvalue(), "image/png", "https://example.org/chart.png")
+
+    assert result["document_type"] == "image"
+    assert result["image_format"] == "PNG"
+    assert result["image_width"] == 20
+    assert result["provenance"]["extraction_method"] == "pillow"
