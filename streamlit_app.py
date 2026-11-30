@@ -110,7 +110,7 @@ if records:
         st.warning("Some resources returned HTTP 406. Use a documented public format, official download or API where available.")
     if any("Rate Limited" in entry or "HTTP 429" in entry for entry in logs):
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
-    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "RSS / Atom feeds", "JSON APIs", "Crawler logs"])
+    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs"])
     with tabs[0]:
         df = pd.DataFrame(records)
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -177,13 +177,15 @@ if records:
                     st.dataframe(pd.DataFrame(table), use_container_width=True, hide_index=True)
         else:
             st.info("No CSV datasets were collected in this run.")
+    with tabs[5]:
         if xml_records:
-            st.subheader("Other XML documents")
             st.dataframe(pd.DataFrame([
                 {"Title": record.get("title"), "Source URL": record.get("source_url"), "Elements": record.get("element_count", 0), "Text preview": record.get("text", "")[:500]}
                 for record in xml_records
             ]), use_container_width=True, hide_index=True)
-    with tabs[5]:
+        else:
+            st.info("No generic XML documents were collected in this run.")
+    with tabs[6]:
         if feed_records:
             feed_summary = [
                 {"Feed title": record.get("title", ""), "Source URL": record.get("source_url", ""), "Entries": record.get("entry_count", 0)}
@@ -195,7 +197,7 @@ if records:
                     st.dataframe(pd.DataFrame(record.get("feed_entries", [])), use_container_width=True, hide_index=True)
         else:
             st.info("No publicly advertised RSS or Atom feeds were collected.")
-    with tabs[6]:
+    with tabs[7]:
         if json_records:
             api_summary = [
                 {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
@@ -207,7 +209,7 @@ if records:
                     st.json(record.get("json_data"))
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
-    with tabs[7]:
+    with tabs[8]:
         st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
