@@ -119,7 +119,24 @@ def test_scanned_pdf_page_uses_optional_ocr_and_preserves_page_method(monkeypatc
 def test_pdf_ocr_is_disabled_by_default(monkeypatch):
     import pdfplumber
 
-    monkeypatch.setattr(pdfplumber, "open", lambda _: FakePdf())
+    class TextPage:
+        def extract_text(self):
+            return "Report text"
+
+        def extract_tables(self):
+            return []
+
+    class TextPdf:
+        metadata = {}
+        pages = [TextPage()]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _: TextPdf())
     result = extract_pdf_document(
         b"%PDF-fake",
         "https://example.org/gdp.pdf",
