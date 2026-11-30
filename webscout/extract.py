@@ -1,6 +1,7 @@
 from __future__ import annotations
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlsplit
+from .statistics import extract_statistical_observations
 
 
 def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str, str] | None = None) -> dict:
@@ -10,7 +11,7 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
     description_tag = soup.find("meta", attrs={"name": "description"})
     description = description_tag.get("content", "").strip() if description_tag else ""
-    result: dict = {"source_url": url}
+    result: dict = {"source_url": url, "document_type": "html"}
     if "title" in fields:
         result["title"] = title
     if "description" in fields:
@@ -21,11 +22,13 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
         result["text"] = " ".join(soup.get_text(" ", strip=True).split())[:30_000]
     if "links" in fields:
         result["links"] = [urljoin(url, a.get("href")) for a in soup.find_all("a", href=True)][:200]
+    raw_tables = [
+        [[cell.get_text(" ", strip=True) for cell in row.find_all(["th", "td"])] for row in table.find_all("tr")]
+        for table in soup.find_all("table")[:20]
+    ]
     if "tables" in fields:
-        result["tables"] = [
-            [[cell.get_text(" ", strip=True) for cell in row.find_all(["th", "td"])] for row in table.find_all("tr")]
-            for table in soup.find_all("table")[:20]
-        ]
+        result["tables"] = raw_tables
+    result["statistical_observations"] = extract_statistical_observations(raw_tables, url)
     if "canonical" in fields:
         canonical = soup.find("link", rel="canonical")
         result["canonical"] = urljoin(url, canonical.get("href")) if canonical and canonical.get("href") else url
