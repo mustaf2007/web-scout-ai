@@ -1,13 +1,92 @@
 from __future__ import annotations
 
+import shutil
 from io import BytesIO
 from typing import Any
 
 from .statistics import extract_statistical_observations
 
 
-def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) -> dict[str, Any]:
-    """Extract text and tables from a public PDF without executing embedded content."""
+def _ocr_scanned_pages(
+    content: bytes,
+    pages: list[dict[str, Any]],
+    *,
+    max_pages: int,
+    language: str,
+    dpi: int,
+    max_pixels_per_page: int = 20_000_000,
+) -> tuple[list[dict[str, Any]], list[int], list[str]]:
+    """OCR only pages without an extractable text layer, with strict resource bounds."""
+    warnings: list[str] = []
+    ocr_pages: list[int] = []
+    if not any(not item["text"].strip() for item in pages):
+        return pages, ocr_pages, warnings
+    if not shutil.which("tesseract"):
+        warnings.append("OCR was requested but the Tesseract executable is unavailable.")
+        return pages, ocr_pages, warnings
+    try:
+        import fitz
+        import pytesseract
+        from PIL import Image
+    except ImportError as exc:
+        warnings.append(f"OCR dependencies are unavailable: {type(exc).__name__}: {exc}")
+        return pages, ocr_pages, warnings
+
+    try:
+        with fitz.open(stream=content, filetype="pdf") as document:
+            processed = 0
+            for page_index, item in enumerate(pages):
+                if item["text"].strip() or processed >= max_pages:
+                    continue
+                page = document.load_page(page_index)
+                scale = dpi / 72.0
+                pixmap = page.get_pixmap(
+                    matrix=fitz.Matrix(scale, scale),
+                    alpha=False,
+                    colorspace=fitz.csRGB,
+                )
+                if pixmap.width * pixmap.height > max_pixels_per_page:
+                    warnings.append(
+                        f"OCR skipped page {page_index + 1}: rendered image exceeds the pixel limit."
+                    )
+                    continue
+                image = Image.open(BytesIO(pixmap.tobytes("png")))
+                try:
+                    extracted = pytesseract.image_to_string(
+                        image,
+                        lang=language,
+                        timeout=30,
+                    ).strip()
+                except Exception as exc:
+                    warnings.append(
+                        f"OCR failed on page {page_index + 1}: {type(exc).__name__}: {exc}"
+                    )
+                    continue
+                processed += 1
+                if extracted:
+                    item["text"] = extracted[:12000]
+                    item["extraction_method"] = "tesseract_ocr"
+                    ocr_pages.append(page_index + 1)
+        return pages, ocr_pages, warnings
+    except Exception as exc:
+        warnings.append(f"PDF OCR could not process this document: {type(exc).__name__}: {exc}")
+        return pages, ocr_pages, warnings
+
+
+def extract_pdf_document(
+    content: bytes,
+    source_url: str,
+    max_pages: int = 100,
+    *,
+    ocr_scanned: bool = False,
+    ocr_max_pages: int = 10,
+    ocr_language: str = "eng",
+    ocr_dpi: int = 150,
+) -> dict[str, Any]:
+    """Extract PDF text and tables; optionally OCR image-only pages.
+
+    OCR is opt-in and only runs on pages where the normal text layer is empty.
+    """
     import pdfplumber
 
     page_text: list[dict[str, Any]] = []
@@ -19,7 +98,17 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
         for page_number, page in enumerate(pages, start=1):
             text = page.extract_text() or ""
             if text.strip():
-                page_text.append({"page": page_number, "text": text[:12000]})
+                page_text.append({
+                    "page": page_number,
+                    "text": text[:12000],
+                    "extraction_method": "pdf_text",
+                })
+            else:
+                page_text.append({
+                    "page": page_number,
+                    "text": "",
+                    "extraction_method": "no_text_layer",
+                })
             try:
                 tables = page.extract_tables() or []
             except Exception:
@@ -28,6 +117,17 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
                 rows = [[str(cell or "").strip() for cell in (row or [])] for row in table]
                 if any(any(cell for cell in row) for row in rows):
                     pdf_tables.append({"page": page_number, "table_index": table_index, "title": "", "rows": rows})
+
+    ocr_pages: list[int] = []
+    ocr_warnings: list[str] = []
+    if ocr_scanned:
+        page_text, ocr_pages, ocr_warnings = _ocr_scanned_pages(
+            content,
+            page_text,
+            max_pages=max(0, min(int(ocr_max_pages), 20)),
+            language=ocr_language,
+            dpi=max(100, min(int(ocr_dpi), 250)),
+        )
 
     title = str(metadata.get("Title") or "").strip()
     observations = []
@@ -41,7 +141,8 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
         )
 
     combined_text = "\n\n".join(
-        f"[Page {item['page']}]\n{item['text']}" for item in page_text
+        f"[Page {item['page']} · {item['extraction_method']}]\n{item['text']}"
+        for item in page_text if item["text"].strip()
     )
     return {
         "source_url": source_url,
@@ -54,5 +155,10 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
         "pages_processed": len(pages),
         "pdf_tables": pdf_tables[:200],
         "statistical_observations": observations[:5000],
-        "pdf_pages_with_text": len(page_text),
+        "pdf_pages_with_text": sum(bool(item["text"].strip()) for item in page_text),
+        "pdf_ocr_pages": ocr_pages,
+        "pdf_ocr_page_count": len(ocr_pages),
+        "pdf_ocr_status": "completed" if ocr_pages else ("warnings" if ocr_warnings else ("no_scanned_pages" if ocr_scanned else "disabled")),
+        "pdf_ocr_warnings": ocr_warnings,
+        "pdf_page_extraction": page_text,
     }
