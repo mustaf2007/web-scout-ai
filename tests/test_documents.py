@@ -1,4 +1,8 @@
-from webscout.documents import extract_pdf_document, get_available_ocr_languages
+from webscout.documents import (
+    _ocr_scanned_pages,
+    extract_pdf_document,
+    get_available_ocr_languages,
+)
 
 
 class FakePage:
@@ -182,3 +186,34 @@ def test_available_ocr_languages_empty_when_language_discovery_fails(monkeypatch
         types.SimpleNamespace(get_languages=fail_discovery),
     )
     assert get_available_ocr_languages() == []
+
+
+def test_ocr_skips_requested_language_when_trained_data_is_not_installed(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr("webscout.documents.shutil.which", lambda _: "/usr/bin/tesseract")
+    monkeypatch.setitem(sys.modules, "fitz", types.SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(get_languages=lambda config="": ["eng", "osd"]),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "PIL",
+        types.SimpleNamespace(Image=types.SimpleNamespace()),
+    )
+    pages = [{"page": 1, "text": "", "extraction_method": "no_text_layer"}]
+
+    result = _ocr_scanned_pages(
+        b"%PDF-scanned",
+        pages,
+        max_pages=1,
+        language="ara",
+        dpi=150,
+    )
+
+    assert result[1] == []
+    assert result[2] == []
+    assert any("language data is not installed for: ara" in warning for warning in result[4])
