@@ -88,3 +88,29 @@ def test_crawler_does_not_fetch_host_when_robots_endpoint_is_forbidden(monkeypat
     records = crawler.run(["https://example.org/private-path"], ExtractionPlan())
     assert records == []
     assert any("robots.txt returned HTTP 403" in item for item in crawler.logs)
+
+
+def test_403_page_can_fall_back_to_explicitly_public_sitemap(monkeypatch):
+    import webscout.crawler as crawler_module
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    sitemap = b"""<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url><loc>https://example.org/open-report</loc></url></urlset>"""
+    report = b'<html><head><title>Public report</title></head><body>Available report</body></html>'
+
+    class Client:
+        def get(self, url, **kwargs):
+            if url == "https://example.org/robots.txt":
+                return Response(200, text="User-agent: *\nAllow: /\nSitemap: https://example.org/sitemap.xml")
+            if url == "https://example.org/publications":
+                return Response(403, text="Forbidden")
+            if url == "https://example.org/sitemap.xml":
+                return Response(200, sitemap, headers={"content-type": "application/xml"})
+            if url == "https://example.org/open-report":
+                return Response(200, report)
+            raise AssertionError(f"Unexpected request: {url}")
+
+    crawler = Crawler(CrawlConfig(max_pages=3, max_depth=1), client=Client(), sleep=lambda _: None)
+    records = crawler.run(["https://example.org/publications"], ExtractionPlan(fields=["title", "text"]))
+    assert [record["source_url"] for record in records] == ["https://example.org/open-report"]
+    assert any("Access denied (HTTP 403)" in item for item in crawler.logs)
+    assert any("Sitemap discovery found" in item for item in crawler.logs)
