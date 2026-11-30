@@ -59,6 +59,7 @@ def extract_statistical_observations(
     source_url: str,
     source_page: int | None = None,
     table_titles: list[str] | None = None,
+    table_indices: list[int] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract year/value observations only when a table exposes explicit year headers.
 
