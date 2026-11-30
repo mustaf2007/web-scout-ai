@@ -180,9 +180,23 @@ if records:
     with tabs[5]:
         if xml_records:
             st.dataframe(pd.DataFrame([
-                {"Title": record.get("title"), "Source URL": record.get("source_url"), "Elements": record.get("element_count", 0), "Text preview": record.get("text", "")[:500]}
+                {
+                    "Root element": record.get("xml_root", ""),
+                    "Elements": record.get("element_count", 0),
+                    "Source URL": record.get("source_url", ""),
+                    "Extraction engine": record.get("extraction_method", ""),
+                }
                 for record in xml_records
             ]), use_container_width=True, hide_index=True)
+            for index, record in enumerate(xml_records, start=1):
+                with st.expander(f"XML {index}: {record.get('title') or record.get('source_url')}"):
+                    st.caption(f"Source: {record.get('source_url')}")
+                    st.caption(
+                        f"Root: {record.get('xml_root', 'Unknown')} · "
+                        f"Elements: {record.get('element_count', 0)} · "
+                        f"Engine: {record.get('extraction_method', 'Unknown')}"
+                    )
+                    st.text(record.get("text", "") or "No text content was extracted.")
         else:
             st.info("No generic XML documents were collected in this run.")
     with tabs[6]:
