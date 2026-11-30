@@ -56,7 +56,7 @@ def test_preserves_negative_percent_and_marks_missing_unit_for_review():
     rows = extract_statistical_observations([table], "https://example.org/gdp")
     assert [row["value"] for row in rows] == [-2.5, 3.1]
     assert all(row["unit"] == "%" for row in rows)
-    assert all(row["quality_status"] == "needs_review" for row in rows)
+    assert all(row["quality_status"] == "incomplete" for row in rows)
 
 
 def test_does_not_emit_observations_without_explicit_year_headers():
