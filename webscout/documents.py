@@ -12,7 +12,6 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
 
     page_text: list[dict[str, Any]] = []
     pdf_tables: list[dict[str, Any]] = []
-    all_tables: list[list[list[str]]] = []
     with pdfplumber.open(BytesIO(content)) as pdf:
         metadata = pdf.metadata or {}
         pages = pdf.pages[:max_pages]
@@ -28,7 +27,6 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
                 rows = [[str(cell or "").strip() for cell in (row or [])] for row in table]
                 if any(any(cell for cell in row) for row in rows):
                     pdf_tables.append({"page": page_number, "rows": rows})
-                    all_tables.append(rows)
 
     observations = []
     for table_item in pdf_tables:
@@ -38,8 +36,8 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
             )
         )
 
-    combined_text = "\\n\\n".join(
-        f"[Page {item['page']}]\\n{item['text']}" for item in page_text
+    combined_text = "\n\n".join(
+        f"[Page {item['page']}]\n{item['text']}" for item in page_text
     )
     title = str(metadata.get("Title") or "").strip()
     return {
