@@ -9,7 +9,7 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.planner import build_plan
-from webscout.research import build_evidence_summary
+from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
@@ -247,11 +247,12 @@ if records:
     with tabs[1]:
         if observations:
             st.markdown("#### Observation review")
-            st.caption("Review decisions are session-only. They do not overwrite the extractor's original quality status or source evidence.")
-            review_df = pd.DataFrame(observations).copy()
-            review_df["review_decision"] = "unreviewed"
-            review_df["reviewer_note"] = ""
-            editable_columns = {"review_decision", "reviewer_note"}
+            st.caption("Review decisions and corrections are session-only. Original extracted fields remain read-only; edit reviewed_* fields to preserve a before/after comparison.")
+            review_df = pd.DataFrame(prepare_review_dataset(observations))
+            editable_columns = {
+                "reviewed_indicator", "reviewed_year", "reviewed_value",
+                "reviewed_unit", "reviewed_geography", "review_decision", "reviewer_note",
+            }
             edited_review = st.data_editor(
                 review_df,
                 use_container_width=True,
@@ -259,12 +260,15 @@ if records:
                 key="webscout_observation_review",
                 disabled=[column for column in review_df.columns if column not in editable_columns],
                 column_config={
+                    "reviewed_indicator": st.column_config.TextColumn("Corrected indicator", max_chars=300),
+                    "reviewed_unit": st.column_config.TextColumn("Corrected unit", max_chars=100),
+                    "reviewed_geography": st.column_config.TextColumn("Corrected geography", max_chars=120),
+                    "reviewer_note": st.column_config.TextColumn("Reviewer note", max_chars=500),
                     "review_decision": st.column_config.SelectboxColumn(
                         "Review decision",
                         options=["unreviewed", "approved", "rejected"],
                         required=True,
                     ),
-                    "reviewer_note": st.column_config.TextColumn("Reviewer note", max_chars=500),
                 },
             )
             reviewed_records = edited_review.to_dict(orient="records")

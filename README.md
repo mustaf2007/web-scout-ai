@@ -38,7 +38,7 @@ The Streamlit workspace includes a responsive visual system with four selectable
 - Relevance scoring against the user's research goal. URL discovery uses a separate lexical keyword heuristic to prioritize matching same-host pages.
 - CSV and JSON exports for collected records and statistical observations.
 - A deterministic evidence-status brief with explicit word-count validation (100-word executive summary, 25 words per key finding, 30-word source description and 200-word total narrative limit). This is not AI-generated interpretation or a substitute for substantive analysis.
-- A session-only observation review workspace with reviewer decisions and notes. Manual approval is exported separately and does not overwrite machine-generated quality status, warnings or source evidence.
+- A session-only observation review workspace with reviewer decisions, notes and editable corrected indicator/year/value/unit/geography fields. Original extracted fields remain read-only beside corrected fields; exports retain both versions. Manual approval is exported separately and does not overwrite machine-generated quality status, warnings or source evidence.
 - Optional CSS selectors and optional Hugging Face-assisted extraction planning. Deterministic extraction works without AI credentials.
 
 ## Architecture

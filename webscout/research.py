@@ -80,3 +80,19 @@ def build_evidence_summary(
     if not validation["compliant"]:
         raise ValueError("Generated evidence brief exceeded its configured narrative word limits")
     return {"sections": sections, "validation": validation, "mode": "deterministic_evidence_status"}
+
+
+REVIEWABLE_FIELDS = ("indicator", "year", "value", "unit", "geography")
+
+
+def prepare_review_dataset(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Create editable review fields while keeping extracted source fields unchanged."""
+    reviewed: list[dict[str, Any]] = []
+    for observation in observations:
+        row = dict(observation)
+        for field in REVIEWABLE_FIELDS:
+            row[f"reviewed_{field}"] = observation.get(field)
+        row["review_decision"] = "unreviewed"
+        row["reviewer_note"] = ""
+        reviewed.append(row)
+    return reviewed

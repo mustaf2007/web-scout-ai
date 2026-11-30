@@ -40,3 +40,26 @@ def test_evidence_brief_is_deterministic_and_within_default_limits():
     assert brief["validation"]["compliant"] is True
     assert brief["validation"]["total_words"] <= 200
     assert brief["validation"]["sections"]["key_findings"]["limit"] == 25
+
+
+def test_review_dataset_preserves_original_values_when_corrections_are_made():
+    from webscout.research import prepare_review_dataset
+
+    observations = [{
+        "indicator": "GDP",
+        "year": 2025,
+        "value": 12.5,
+        "unit": None,
+        "geography": "Somalia",
+        "quality_status": "needs_review",
+        "evidence": "GDP | 2025 | 12.5",
+    }]
+    reviewed = prepare_review_dataset(observations)
+    reviewed[0]["reviewed_value"] = 12.6
+    reviewed[0]["reviewed_unit"] = "US$ billion"
+    reviewed[0]["review_decision"] = "approved"
+    assert reviewed[0]["value"] == 12.5
+    assert reviewed[0]["unit"] is None
+    assert reviewed[0]["reviewed_value"] == 12.6
+    assert reviewed[0]["reviewed_unit"] == "US$ billion"
+    assert observations[0]["value"] == 12.5
