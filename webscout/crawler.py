@@ -9,7 +9,8 @@ import httpx
 
 from .extract import extract_page, discover_links
 from .documents import extract_pdf_document
-from .discovery import discover_feed_urls, parse_sitemap_locations\nfrom .engines import extract_response, UnsupportedDocumentType
+from .discovery import discover_feed_urls, parse_sitemap_locations
+from .engines import extract_response, UnsupportedDocumentType
 from .diagnostics import classify_http_response
 from .planner import score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
@@ -250,14 +251,16 @@ class Crawler:
 
                     host = urlsplit(url).hostname or ""
                     origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
-                    if depth < self.config.max_depth and host not in discovered_hosts and not is_pdf:
+                    is_html = record.get("document_type") == "html"
+                    if depth < self.config.max_depth and host not in discovered_hosts and is_html:
                         discovered_hosts.add(host)
                         for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
                             if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
                                 queue.append((sitemap_url, depth + 1))
-                    if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and not is_pdf:
-                        feed_urls = discover_feed_urls(response.text, url) if "html" in content_type else []
-                        for link in discover_links(response.text, url) + feed_urls:
+                    if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and is_html:
+                        html_body = getattr(response, "text", "") or ""
+                        feed_urls = discover_feed_urls(html_body, url)
+                        for link in discover_links(html_body, url) + feed_urls:
                             try:
                                 safe_link = validate_public_url(link)
                             except UnsafeURLError:
