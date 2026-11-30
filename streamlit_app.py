@@ -127,6 +127,18 @@ if records:
         else:
             st.info("No PDF documents were collected in this run.")
     with tabs[3]:
+        if feed_records:
+            feed_summary = [
+                {"Feed title": record.get("title", ""), "Source URL": record.get("source_url", ""), "Entries": record.get("entry_count", 0)}
+                for record in feed_records
+            ]
+            st.dataframe(pd.DataFrame(feed_summary), use_container_width=True, hide_index=True)
+            for index, record in enumerate(feed_records, start=1):
+                with st.expander(f"Feed {index}: {record.get('title') or record.get('source_url')}"):
+                    st.dataframe(pd.DataFrame(record.get("feed_entries", [])), use_container_width=True, hide_index=True)
+        else:
+            st.info("No publicly advertised RSS or Atom feeds were collected.")
+    with tabs[4]:
         st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
