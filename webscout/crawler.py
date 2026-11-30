@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 import httpx
 from .extract import extract_page, discover_links
+from .documents import extract_pdf_document
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
 
@@ -32,7 +33,6 @@ class Crawler:
             parser = RobotFileParser()
             parser.set_url(f"{origin}/robots.txt")
             try:
-                # Fetch robots separately with short timeout; unavailable robots is treated as allow.
                 response = self._client.get(parser.url, timeout=min(self.config.timeout_seconds, 8.0), follow_redirects=False)
                 if response.status_code == 200:
                     parser.parse(response.text.splitlines())
@@ -46,7 +46,7 @@ class Crawler:
     def run(self, start_urls: list[str], plan: ExtractionPlan) -> list[dict]:
         owned_client = self._client is None
         client = self._client or httpx.Client(
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
+            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,application/pdf"},
             timeout=self.config.timeout_seconds,
             follow_redirects=False,
         )
@@ -94,22 +94,35 @@ class Crawler:
                             "a publicly accessible page, or another source."
                         )
                         continue
+                    if response.status_code == 406:
+                        self.logs.append(
+                            f"HTTP 406 Not Acceptable: {url}. The server did not provide this "
+                            "document to WebScout. The application will not retry with evasion "
+                            "techniques; use an official download/API or another permitted source."
+                        )
+                        continue
+                    if response.status_code == 429:
+                        self.logs.append(f"HTTP 429 rate limited: {url}. WebScout stopped this request and will not retry aggressively.")
+                        continue
                     response.raise_for_status()
                     content_type = response.headers.get("content-type", "").lower()
-                    if "html" not in content_type:
-                        self.logs.append(f"Skipped non-HTML response: {url}")
-                        continue
+                    is_pdf = "application/pdf" in content_type or urlsplit(url).path.lower().endswith(".pdf")
                     if len(response.content) > self.config.max_response_bytes:
-                        self.logs.append(f"Skipped oversized response: {url}")
+                        self.logs.append(f"Skipped oversized response ({len(response.content)} bytes): {url}")
                         continue
-                    html = response.text
-                    record = extract_page(html, url, plan.fields, plan.css_selectors)
+                    if is_pdf:
+                        record = extract_pdf_document(response.content, url)
+                    elif "html" in content_type or "text/html" in content_type:
+                        record = extract_page(response.text, url, plan.fields, plan.css_selectors)
+                    else:
+                        self.logs.append(f"Skipped unsupported content type {content_type or 'unknown'}: {url}")
+                        continue
                     record["status_code"] = response.status_code
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
-                    self.logs.append(f"Collected {url}")
-                    if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages:
-                        for link in discover_links(html, url):
+                    self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
+                    if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and not is_pdf:
+                        for link in discover_links(response.text, url):
                             try:
                                 safe_link = validate_public_url(link)
                             except UnsafeURLError:
