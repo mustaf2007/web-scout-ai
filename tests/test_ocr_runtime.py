@@ -18,7 +18,7 @@ def test_real_tesseract_ocr_recovers_text_from_image_only_pdf():
 
     image = Image.new("RGB", (1600, 800), "white")
     draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype("DejaVuSans.ttf", 100)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 100)
     draw.text((100, 300), "SOMALIA GDP REPORT 2025", fill="black", font=font)
 
     image_buffer = BytesIO()
