@@ -22,7 +22,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.write("Describe the information you need, provide public website or document URLs, and let WebScout collect structured records.")
-st.info("Supported formats: HTML · PDF · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
+st.info("Supported formats: HTML · PDF · PNG/JPEG/TIFF images · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
 with st.sidebar:
     st.subheader("Crawl controls")
     max_pages = st.slider("Maximum pages", 1, 50, 10)
@@ -31,7 +31,7 @@ with st.sidebar:
     obey_robots = st.checkbox("Respect robots.txt", value=True, disabled=True)
     st.caption("robots.txt checks are always enabled in this release.")
     st.caption("Public HTTP(S) pages and supported public documents only. Private/local addresses are blocked.")
-    st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned-PDF OCR is available as an optional experimental mode.")
+    st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned-PDF and raster-image OCR are available as optional experimental modes.")
     browser_available = importlib.util.find_spec("playwright") is not None
     render_javascript = st.checkbox(
         "Render JavaScript pages (experimental)",
