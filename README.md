@@ -24,7 +24,7 @@ Streamlit UI
   -> source-traceable records + CSV/JSON exports
 ```
 
-## Run locally
+Public API usage: supply a documented, publicly accessible JSON endpoint as a starting URL (for example, an endpoint returning `application/json`). WebScout preserves the response payload as received; it does not infer undocumented API schemas or bypass API keys, authentication or rate limits.\n\n## Run locally
 
 Python 3.11+:
 
