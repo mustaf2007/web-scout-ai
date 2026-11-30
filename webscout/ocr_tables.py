@@ -83,6 +83,13 @@ def extract_ocr_table_candidates(
         column_count = len(rows[0]["cells"])
         if any(len(row["cells"]) != column_count for row in rows):
             return
+        anchor_spreads = [
+            max(row["anchors"][column] for row in rows)
+            - min(row["anchors"][column] for row in rows)
+            for column in range(column_count)
+        ]
+        if any(spread > 80 for spread in anchor_spreads):
+            return
         anchors = [
             sum(row["anchors"][column] for row in rows) / len(rows)
             for column in range(column_count)
