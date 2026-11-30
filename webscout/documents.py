@@ -38,15 +38,13 @@ def extract_image_document(
     max_pixels_per_page: int = 20_000_000,
 ) -> dict[str, Any]:
     """Extract bounded metadata and optional OCR text from public raster images."""
-    from PIL import Image, ImageOps, UnidentifiedImageError
+    from PIL import Image, ImageOps
 
     if not content:
         raise ValueError("Image response is empty.")
     try:
         image = Image.open(BytesIO(content))
     except Exception as exc:
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-            raise
         raise ValueError(f"Image could not be decoded safely: {type(exc).__name__}: {exc}") from exc
 
     image_format = (image.format or "unknown").upper()
