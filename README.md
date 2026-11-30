@@ -1,30 +1,51 @@
-# WebScout AI — Autonomous Web Data Collection Agent
+# WebScout AI — Universal Public-Web Extraction
 
-WebScout AI collects publicly accessible HTML pages and linked PDF documents into traceable records. It supports deterministic extraction without AI credentials and optional Hugging Face-assisted extraction planning.
+WebScout AI is a research-oriented public-web collection and document-extraction platform. It discovers permitted public resources, routes responses to format-specific extraction engines, and preserves source provenance for every collected record.
+
+It is designed to maximize coverage of publicly accessible resources—not to bypass authentication, paywalls, CAPTCHAs, anti-bot controls, robots restrictions or other access protections. No crawler can guarantee access to every website.
 
 ## Current capabilities
 
-- Public HTTP(S) crawling with same-host discovery, explicit page/depth limits and robots.txt checks. If robots.txt cannot be retrieved due to a server/network failure, the crawler pauses that host rather than assuming permission. A missing robots.txt (404/410) is treated as no published robots rules.
-- HTML extraction: title, description, headings, text, links, metadata, canonical URLs and HTML tables.
-- PDF text extraction and table extraction using pdfplumber when the document is publicly accessible and text/table content is extractable.\n- Public sitemap discovery from Sitemap directives in robots.txt, with bounded sitemap-index traversal.\n- RSS 2.0 and Atom feed discovery from advertised alternate links, with entry-level title, URL, date and summary extraction.\n- Structured JSON endpoint collection when a public API URL is supplied or discovered as a same-host link; the original JSON payload is preserved without assuming a schema. 
-- Conservative statistical observation extraction from HTML/PDF tables, retaining indicator label, year (when a year column is identifiable), numeric value, unit (when detectable), source URL, PDF page number and original row evidence.
-- CSV/JSON exports for all collected records and separate statistical-observation exports.
-- Optional CSS selectors and optional Hugging Face plan generation.
-- Explicit handling for HTTP 401/403/406/429; no access-control evasion. After a page-level 403, WebScout may still consult a sitemap explicitly advertised in the host's public robots.txt and collect other URLs that are independently public and robots-permitted. It never retries or bypasses the denied URL.
-- SSRF protections, response-size limits, request timeouts and per-page delay.
+### Discovery and collection
+- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, response-size limits and per-page delays.
+- robots.txt policy checks. If robots.txt returns 401/403/429 or cannot be retrieved due to a server/network failure, the host is paused because permission cannot be verified. A missing robots.txt (404/410) is treated as no published robots rules.
+- Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal.
+- RSS 2.0 and Atom feed discovery from advertised alternate links.
+- Collection of user-supplied or publicly linked JSON endpoints without assuming undocumented schemas.
+- Explicit HTTP 401/403/406/429 diagnostics. No access-control evasion or retry with evasion techniques.
+
+### Extraction engines
+- HTML: titles, descriptions, headings, text, links, metadata, canonical URLs and tables.
+- PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable.
+- CSV: delimited rows and columns.
+- Excel XLSX: worksheet names and cell values.
+- Word DOCX: paragraphs and tables.
+- PowerPoint PPTX: slide text and tables.
+- JSON: preserves the returned public JSON structure.
+- RSS/Atom: feed title and entry-level title, URL, date and summary.
+- XML: generic XML text and structural metadata.
+
+### Research and data outputs
+- Conservative statistical observation extraction from HTML/PDF tables, retaining indicator, year when identifiable, value, detectable unit, source URL, page number where applicable and original row evidence.
+- Relevance scoring against the user's research goal.
+- CSV and JSON exports for collected records and statistical observations.
+- Optional CSS selectors and optional Hugging Face-assisted extraction planning. Deterministic extraction works without AI credentials.
 
 ## Architecture
 
 ```text
 Streamlit UI
-  -> optional natural-language extraction planner
-  -> bounded same-host crawler + robots policy + URL safety checks
-  -> HTML parser / PDF text-and-table parser
-  -> deterministic statistical observation normalizer
-  -> source-traceable records + CSV/JSON exports
+  -> bounded public-resource crawler
+  -> URL safety + robots policy + access diagnostics
+  -> extraction router
+       -> HTML / PDF / CSV / XLSX / DOCX / PPTX
+       -> JSON / RSS / Atom / XML
+  -> format-specific parsers
+  -> provenance + relevance metadata
+  -> research records + CSV/JSON exports
 ```
 
-Public API usage: supply a documented, publicly accessible JSON endpoint as a starting URL (for example, an endpoint returning `application/json`). WebScout preserves the response payload as received; it does not infer undocumented API schemas or bypass API keys, authentication or rate limits.\n\n## Run locally
+## Run locally
 
 Python 3.11+:
 
@@ -35,24 +56,25 @@ pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
-Optional AI planning: set `HF_TOKEN` and optionally `HF_MODEL` in the environment or Streamlit secrets. Without a token, the application uses deterministic extraction; statistical table parsing still runs.
+Optional AI planning: set `HF_TOKEN` and optionally `HF_MODEL` in the environment or Streamlit secrets. Without a token, the application uses deterministic planning and extraction.
 
 ## Deploy to Streamlit Community Cloud
 
-Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud installs dependencies from `requirements.txt`. It should redeploy after changes are merged/pushed to the connected branch. Verify the deployment in Streamlit Cloud before relying on new features.
+Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud installs dependencies from `requirements.txt`. Verify the deployment after updates before relying on new features.
 
-## PDF limitations
+## Known limitations
 
-- A PDF is processed only when the host returns it successfully and its size is within the configured limit.
-- HTTP 401/403/406/429 responses are reported, not bypassed. A 403 is not retried through browser impersonation or other evasion techniques.\n- Public sitemap/feed discovery only follows URLs that pass URL-safety and robots checks; same-host restrictions remain in force.\n- JSON API support means collecting a documented public JSON endpoint supplied by the user; WebScout does not discover private API endpoints or reverse-engineer protected services.
-- Text extraction does not perform OCR. Scanned/image-only PDFs may have no extractable text.
-- PDF table extraction is heuristic and may not preserve complex merged cells, multi-level headers, charts or footnotes.
-- Statistical observations are candidate records, not verified official statistics. Check each row's evidence, source URL, page number, year and unit before analysis or publication.
-- A table without clear year columns may produce observations with a null year. The parser does not infer missing years or geographies.
+- JavaScript-rendered browser crawling is not yet implemented.
+- Scanned/image-only PDFs are not OCR processed.
+- Legacy XLS files, ODT/ODS/ODP, images, audio and video are not yet supported by the current extraction engines.
+- API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented.
+- Search-engine discovery, scheduled jobs, persistent job queues, database-backed history, user accounts and multi-tenancy are not yet implemented.
+- PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
+- Response and document limits are enforced to reduce resource-exhaustion risks.
 
 ## Safety and responsible use
 
-- Only crawl public pages and documents you are authorized to access.
+- Crawl only public resources you are authorized to access.
 - Respect site terms, robots.txt directives and rate limits.
 - Do not bypass authentication, paywalls, CAPTCHAs, bot protections or access controls.
 - Do not submit confidential, personal or regulated information.
@@ -61,11 +83,8 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 ## Tests
 
 ```bash
-pytest -q
+python -m compileall -q streamlit_app.py webscout
+python -m pytest -q
 ```
 
-Tests use mocked HTTP responses and parser fixtures; they do not establish successful access to every external website or PDF.
-
-## Known limitations
-
-This is a research-oriented foundation, not a production-certified autonomous agent. It does not yet include OCR, JavaScript-rendered browser crawling, search-engine discovery, automatic API schema discovery, persistent job queues, user accounts, multi-tenancy, scheduling or a database-backed history.
+Tests use mocked HTTP responses and parser fixtures; they do not establish successful access to every external website or document.
