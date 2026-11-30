@@ -13,3 +13,10 @@ def test_crawl_limits_are_bounded():
 def test_plan_filters_unknown_fields():
     plan = ExtractionPlan(fields=["title", "execute_python", "text"])
     assert plan.fields == ["title", "text"]
+
+
+def test_discovery_scope_is_validated():
+    assert CrawlConfig().discovery_mode == "relevant"
+    assert CrawlConfig(discovery_mode="seed_only").discovery_mode == "seed_only"
+    with pytest.raises(ValidationError):
+        CrawlConfig(discovery_mode="unrestricted")
