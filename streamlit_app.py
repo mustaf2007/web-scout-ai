@@ -72,11 +72,13 @@ if records:
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
-    c1, c2, c3, c4 = st.columns(4)
+    feed_records = [record for record in records if record.get("document_type") == "feed"]
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Pages / documents", len(records))
     c2.metric("Unique source URLs", len({r.get("source_url") for r in records}))
     c3.metric("PDF documents", len(pdf_records))
-    c4.metric("Candidate observations", len(observations))
+    c4.metric("RSS / Atom feeds", len(feed_records))
+    c5.metric("Candidate observations", len(observations))
     statuses = pd.Series([item.get("quality_status", "incomplete") for item in observations]).value_counts().to_dict()
     q1, q2, q3 = st.columns(3)
     q1.metric("Validated", statuses.get("validated", 0))
@@ -87,9 +89,14 @@ if records:
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
     st.caption(st.session_state.get("planner_status", ""))
-    if any("HTTP 406" in entry for entry in st.session_state.get("logs", [])):
-        st.warning("Some linked documents returned HTTP 406. These files were not collected; WebScout will not attempt to bypass the server restriction. Use an official public download or API where available.")
-    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Crawler logs"])
+    logs = st.session_state.get("logs", [])
+    if any("Access Restricted" in entry or "HTTP 403" in entry for entry in logs):
+        st.warning("One or more resources refused access. WebScout records the restriction and does not bypass authentication, anti-bot controls or other access protections.")
+    if any("Not Acceptable" in entry or "HTTP 406" in entry for entry in logs):
+        st.warning("Some resources returned HTTP 406. Use a documented public format, official download or API where available.")
+    if any("Rate Limited" in entry or "HTTP 429" in entry for entry in logs):
+        st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
+    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "RSS / Atom feeds", "Crawler logs"])
     with tabs[0]:
         df = pd.DataFrame(records)
         st.dataframe(df, use_container_width=True, hide_index=True)
