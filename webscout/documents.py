@@ -32,7 +32,7 @@ def _ocr_scanned_pages(
         return pages, ocr_pages, attempted_pages, table_candidates, warnings
     if not shutil.which("tesseract"):
         warnings.append("OCR was requested but the Tesseract executable is unavailable.")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
     try:
         import fitz
         import pytesseract
