@@ -130,6 +130,7 @@ with st.container(border=True):
         height=100,
         help="Be specific about the information, indicators or fields you want to collect.",
     )
+    st.caption("The objective guides deterministic keyword matching and extraction planning. The evidence summary is generated from collected counts; it does not automatically produce AI-authored analysis or enforce arbitrary instructions in this text.")
     urls_text = st.text_area(
         "Starting URLs · one per line",
         placeholder="https://example.org/research",
