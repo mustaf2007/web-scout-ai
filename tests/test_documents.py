@@ -72,6 +72,7 @@ def test_scanned_pdf_page_uses_optional_ocr_and_preserves_page_method(monkeypatc
         def load_page(self, index):
             assert index == 0
             return types.SimpleNamespace(
+                rect=types.SimpleNamespace(width=576, height=768),
                 get_pixmap=lambda **kwargs: FakePixmap()
             )
 
