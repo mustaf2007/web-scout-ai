@@ -86,7 +86,7 @@ def test_crawler_collects_pdf_response_with_page_provenance(monkeypatch):
     monkeypatch.setattr(
         crawler_module,
         "extract_pdf_document",
-        lambda content, url: {
+        lambda content, url, **kwargs: {
             "source_url": url,
             "document_type": "pdf",
             "title": "Test PDF",

@@ -30,3 +30,117 @@ def test_pdf_extraction_preserves_page_and_table_provenance(monkeypatch):
     assert "Somalia GDP report" in result["text"]
     assert result["statistical_observations"][0]["year"] == 2025
     assert result["statistical_observations"][0]["source_page"] == 1
+
+
+def test_scanned_pdf_page_uses_optional_ocr_and_preserves_page_method(monkeypatch):
+    import sys
+    import types
+
+    import pdfplumber
+
+    class ScannedPage:
+        def extract_text(self):
+            return ""
+
+        def extract_tables(self):
+            return []
+
+    class FakePdf:
+        metadata = {"Title": "Scanned report"}
+        pages = [ScannedPage()]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakePixmap:
+        width = 1200
+        height = 1600
+
+        def tobytes(self, _format):
+            return b"png-bytes"
+
+    class FakeDocument:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def load_page(self, index):
+            assert index == 0
+            return types.SimpleNamespace(
+                rect=types.SimpleNamespace(width=576, height=768),
+                get_pixmap=lambda **kwargs: FakePixmap()
+            )
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _: FakePdf())
+    monkeypatch.setattr("webscout.documents.shutil.which", lambda _: "/usr/bin/tesseract")
+    monkeypatch.setitem(
+        sys.modules,
+        "fitz",
+        types.SimpleNamespace(
+            open=lambda **kwargs: FakeDocument(),
+            Matrix=lambda *_: object(),
+            csRGB=object(),
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(
+            image_to_string=lambda image, lang, timeout: "Somalia GDP report 2025"
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "PIL",
+        types.SimpleNamespace(
+            Image=types.SimpleNamespace(open=lambda _: object())
+        ),
+    )
+
+    result = extract_pdf_document(
+        b"%PDF-scanned",
+        "https://example.org/scanned.pdf",
+        ocr_scanned=True,
+        ocr_max_pages=1,
+        ocr_language="eng",
+    )
+
+    assert result["pdf_ocr_pages"] == [1]
+    assert result["pdf_ocr_page_count"] == 1
+    assert result["pdf_ocr_status"] == "completed"
+    assert "Somalia GDP report 2025" in result["text"]
+    assert result["pdf_page_extraction"][0]["extraction_method"] == "tesseract_ocr"
+
+
+def test_pdf_ocr_is_disabled_by_default(monkeypatch):
+    import pdfplumber
+
+    class TextPage:
+        def extract_text(self):
+            return "Report text"
+
+        def extract_tables(self):
+            return []
+
+    class TextPdf:
+        metadata = {}
+        pages = [TextPage()]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _: TextPdf())
+    result = extract_pdf_document(
+        b"%PDF-fake",
+        "https://example.org/gdp.pdf",
+    )
+    assert result["pdf_ocr_status"] == "disabled"
+    assert result["pdf_ocr_pages"] == []

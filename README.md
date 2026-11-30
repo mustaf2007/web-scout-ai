@@ -17,7 +17,7 @@ It is designed to maximize coverage of publicly accessible resources—not to by
 
 ### Extraction engines
 - HTML: titles, descriptions, headings, text, links, metadata, canonical URLs and tables. Optional browser mode extracts the rendered DOM when scripts populate the page.
-- PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable.
+- PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable. Optional Tesseract OCR can recover text from image-only pages.
 - CSV: delimited rows and columns.
 - Excel XLSX: worksheet names and cell values.
 - Word DOCX: paragraphs and tables.
@@ -39,6 +39,7 @@ Streamlit UI
   -> bounded public-resource crawler
   -> URL safety + robots policy + access diagnostics
   -> optional Playwright renderer (HTML only; opt-in)
+  -> optional scanned-PDF OCR (opt-in, bounded)
   -> extraction router
        -> HTML / PDF / CSV / XLSX / DOCX / PPTX
        -> JSON / RSS / Atom / XML
@@ -62,7 +63,7 @@ Optional AI planning: set `HF_TOKEN` and optionally `HF_MODEL` in the environmen
 
 ## Deploy to Streamlit Community Cloud
 
-Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud installs Python dependencies from `requirements.txt` and Linux packages listed in `packages.txt`. The first browser-mode run may download Chromium; verify the deployment after updates before relying on browser extraction.
+Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud installs Python dependencies from `requirements.txt` and Linux packages listed in `packages.txt`. The first browser-mode run may download Chromium. The OCR runtime installs Tesseract through packages.txt; verify the deployment after updates before relying on browser extraction or OCR.
 
 ## Optional JavaScript rendering
 
@@ -73,10 +74,19 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Same-host restrictions can prevent pages that depend on third-party CDNs from rendering completely. A page may still render partially if it depends on blocked resources.
 - Browser URL validation is an application-level safeguard, not a substitute for deployment-level network egress controls. Use an egress firewall or isolated browser worker for higher-assurance SSRF protection.
 
+## Optional scanned-PDF OCR
+
+- Enable **OCR scanned PDF pages (experimental)** in the sidebar. OCR is off by default.
+- WebScout first attempts normal PDF text extraction and OCRs only pages without a text layer.
+- OCR is limited to five scanned pages per PDF, 150 DPI, a maximum of 20 million rendered pixels per page and a 30-second Tesseract timeout per page.
+- English (eng) is the default language. Other languages require their Tesseract trained-data packages to be installed in the deployment image; the language field accepts installed Tesseract language codes such as ara or combinations such as eng+ara.
+- OCR text is labelled by page and extraction method. OCR warnings and processed page numbers are preserved in the record.
+- OCR recovers page text only. It does not reconstruct scanned tables into structured table cells or guarantee accurate recognition. Verify names, numbers, dates and units against the original PDF.
+
 ## Known limitations
 
 - Browser rendering is experimental and does not guarantee compatibility with every JavaScript framework or site.
-- Scanned/image-only PDFs are not OCR processed.
+- OCR output can contain recognition errors and is not a substitute for human verification.
 - Legacy XLS files, ODT/ODS/ODP, images, audio and video are not yet supported by the current extraction engines.
 - API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented.
 - Search-engine discovery, scheduled jobs, persistent job queues, database-backed history, user accounts and multi-tenancy are not yet implemented.

@@ -89,7 +89,7 @@ def test_crawler_routes_all_nine_supported_format_families(monkeypatch):
     monkeypatch.setattr(
         crawler_module,
         "extract_pdf_document",
-        lambda body, source: {
+        lambda body, source, **kwargs: {
             "source_url": source,
             "document_type": "pdf",
             "title": "Fixture PDF",
