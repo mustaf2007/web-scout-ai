@@ -84,3 +84,15 @@ def test_unknown_content_type_is_reported_as_unsupported():
         assert "Unsupported content type" in str(exc)
     else:
         raise AssertionError("Expected unsupported content type")
+
+
+
+def test_html_signature_is_detected_when_server_mislabels_mime_type():
+    result = _extract(b"<!doctype html><html><title>Test</title></html>", "application/octet-stream", "https://example.org/")
+    assert result["document_type"] == "html"
+
+
+def test_generic_xml_is_extracted_without_assuming_it_is_a_feed():
+    result = _extract(b"<?xml version='1.0'?><catalog><item>Public data</item></catalog>", "application/xml", "https://example.org/catalog.xml")
+    assert result["document_type"] == "xml"
+    assert "Public data" in result["text"]
