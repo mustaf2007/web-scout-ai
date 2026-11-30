@@ -14,6 +14,7 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
     pdf_tables: list[dict[str, Any]] = []
     with pdfplumber.open(BytesIO(content)) as pdf:
         metadata = pdf.metadata or {}
+        total_page_count = len(pdf.pages)
         pages = pdf.pages[:max_pages]
         for page_number, page in enumerate(pages, start=1):
             text = page.extract_text() or ""
@@ -47,7 +48,8 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
         "description": "",
         "headings": [],
         "text": combined_text[:120000],
-        "page_count": len(pages),
+        "page_count": total_page_count,
+        "pages_processed": len(pages),
         "pdf_tables": pdf_tables[:200],
         "statistical_observations": observations[:5000],
         "pdf_pages_with_text": len(page_text),
