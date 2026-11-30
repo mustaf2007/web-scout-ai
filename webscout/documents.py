@@ -39,7 +39,7 @@ def _ocr_scanned_pages(
         from PIL import Image
     except ImportError as exc:
         warnings.append(f"OCR dependencies are unavailable: {type(exc).__name__}: {exc}")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
 
     try:
         with fitz.open(stream=content, filetype="pdf") as document:
@@ -104,10 +104,10 @@ def _ocr_scanned_pages(
                     item["text"] = extracted[:12000]
                     item["extraction_method"] = "tesseract_ocr"
                     ocr_pages.append(page_index + 1)
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
     except Exception as exc:
         warnings.append(f"PDF OCR could not process this document: {type(exc).__name__}: {exc}")
-        return pages, ocr_pages, attempted_pages, warnings
+        return pages, ocr_pages, attempted_pages, table_candidates, warnings
 
 
 def extract_pdf_document(
