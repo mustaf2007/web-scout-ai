@@ -133,13 +133,13 @@ def extract_statistical_observations(
                     "geography": geography_match.group(1) if geography_match else None,
                     "source_url": source_url,
                     "source_page": source_page,
-                    "table_index": table_index,
+                    "table_index": table_indices[table_index] if table_indices and table_index < len(table_indices) else table_index,
                     "table_title": title or None,
                     "table_headers": headers,
                     "original_row": row,
                     "unit_context": unit_context[:500],
                     "evidence": evidence[:1200],
-                    "quality_status": "validated" if unit and title else "needs_review",
+                    "quality_status": "needs_review" if unit and title else "incomplete",
                     "quality_warnings": [] if unit and title else (["Unit not explicit in the table context"] if not unit else []) + (["Table title not captured"] if not title else []),
                 })
     return observations
