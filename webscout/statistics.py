@@ -144,7 +144,7 @@ def extract_statistical_observations(
                     # Surface the ambiguous year as an incomplete observation instead
                     # of silently dropping it or choosing an arbitrary source column.
                     geography_match = re.search(
-                        r"\\b(Somalia)\\b",
+                        r"\b(Somalia)\b",
                         f"{source_title} {title} {context}",
                         re.I,
                     )
