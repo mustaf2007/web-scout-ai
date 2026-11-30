@@ -28,12 +28,12 @@ with st.sidebar:
     st.caption("robots.txt checks are always enabled in this release.")
     st.caption("Only public HTTP(S) pages and publicly linked PDFs. Private/local addresses are blocked.")
     st.caption("PDF text and tables are extracted when the server permits access.")
-    
+
 goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
 urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
 with st.expander("Advanced extraction fields"):
     selected_fields = st.multiselect("Fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
-    selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}", help='Example: {"publication_date":"time[datetime]","author":".author"}')
+    selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
@@ -76,7 +76,13 @@ if records:
     c1.metric("Pages / documents", len(records))
     c2.metric("Unique source URLs", len({r.get("source_url") for r in records}))
     c3.metric("PDF documents", len(pdf_records))
-    c4.metric("Tabular observations", len(observations))
+    c4.metric("Candidate observations", len(observations))
+    statuses = pd.Series([item.get("quality_status", "incomplete") for item in observations]).value_counts().to_dict()
+    q1, q2, q3 = st.columns(3)
+    q1.metric("Validated", statuses.get("validated", 0))
+    q2.metric("Needs review", statuses.get("needs_review", 0))
+    q3.metric("Incomplete", statuses.get("incomplete", 0))
+    st.caption("Candidate observations are not automatically research-ready. Check each observation's source evidence and quality status.")
     c5, c6 = st.columns(2)
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
@@ -93,12 +99,15 @@ if records:
     with tabs[1]:
         if observations:
             obs_df = pd.DataFrame(observations)
+            if "quality_status" in obs_df:
+                status_filter = st.multiselect("Quality status", sorted(obs_df["quality_status"].dropna().unique()), default=sorted(obs_df["quality_status"].dropna().unique()))
+                obs_df = obs_df[obs_df["quality_status"].isin(status_filter)]
             st.dataframe(obs_df, use_container_width=True, hide_index=True)
             a, b = st.columns(2)
             a.download_button("Download observations (CSV)", obs_df.to_csv(index=False).encode("utf-8-sig"), "webscout_statistical_observations.csv", "text/csv", use_container_width=True)
-            b.download_button("Download observations (JSON)", json.dumps(observations, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_statistical_observations.json", "application/json", use_container_width=True)
+            b.download_button("Download observations (JSON)", json.dumps(obs_df.to_dict(orient="records"), ensure_ascii=False, indent=2).encode("utf-8"), "webscout_statistical_observations.json", "application/json", use_container_width=True)
         else:
-            st.info("No numeric table observations were detected. The source pages may contain narrative text, image-based tables, or tables without recognizable numeric cells.")
+            st.info("No year-aligned numeric observations were detected. Tables without explicit year headers are retained as source tables but are not converted into time-series observations.")
     with tabs[2]:
         if pdf_records:
             pdf_summary = [{key: record.get(key) for key in ["title", "source_url", "page_count", "pdf_pages_with_text"]} for record in pdf_records]
@@ -111,14 +120,14 @@ if records:
         else:
             st.info("No PDF documents were collected in this run.")
     with tabs[3]:
-        st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
+        st.code("\\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
     logs = st.session_state.get("logs", [])
     if any("HTTP 403" in entry for entry in logs):
         st.warning("The target website refused WebScout's request (HTTP 403). This is a site-side restriction, not a Streamlit deployment failure. WebScout does not bypass access controls.")
     with st.expander("Crawler logs"):
-        st.code("\n".join(logs))
+        st.code("\\n".join(logs))
 
 st.divider()
 st.caption("WebScout AI · Public-web collection only · Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.")
