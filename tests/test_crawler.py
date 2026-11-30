@@ -60,3 +60,43 @@ def test_crawler_reports_forbidden_target_without_crashing(monkeypatch):
     records = crawler.run(["https://blocked.example"], ExtractionPlan(fields=["title"]))
     assert records == []
     assert any("HTTP 403" in entry and "will not attempt to bypass" in entry for entry in crawler.logs)
+
+def test_crawler_collects_pdf_response_with_page_provenance(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    class PdfResponse:
+        status_code = 200
+        headers = {"content-type": "application/pdf"}
+        content = b"%PDF-fixture"
+        is_redirect = False
+
+        def raise_for_status(self):
+            pass
+
+    class PdfClient:
+        def get(self, url, **kwargs):
+            if url.endswith("robots.txt"):
+                class Robots:
+                    status_code = 404
+                    text = ""
+                return Robots()
+            return PdfResponse()
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr(
+        crawler_module,
+        "extract_pdf_document",
+        lambda content, url: {
+            "source_url": url,
+            "document_type": "pdf",
+            "title": "Test PDF",
+            "page_count": 1,
+            "statistical_observations": [],
+        },
+    )
+    crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=PdfClient(), sleep=lambda _: None)
+    records = crawler.run(["https://example.com/report.pdf"], ExtractionPlan())
+    assert len(records) == 1
+    assert records[0]["document_type"] == "pdf"
+    assert records[0]["source_url"] == "https://example.com/report.pdf"
+    assert any("Collected https://example.com/report.pdf (pdf)" in entry for entry in crawler.logs)
