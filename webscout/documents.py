@@ -72,7 +72,7 @@ def _ocr_scanned_pages(
         return pages, ocr_pages, attempted_pages, warnings
     except Exception as exc:
         warnings.append(f"PDF OCR could not process this document: {type(exc).__name__}: {exc}")
-        return pages, ocr_pages, warnings
+        return pages, ocr_pages, attempted_pages, warnings
 
 
 def extract_pdf_document(
