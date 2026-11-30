@@ -36,6 +36,15 @@ class FakeClient:
         return self.responses[url]
 
 
+
+def _png_bytes() -> bytes:
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (64, 48), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _xlsx_bytes() -> bytes:
     workbook = Workbook()
     sheet = workbook.active
@@ -82,7 +91,7 @@ def _collect(monkeypatch, url: str, response: FakeResponse):
     return records, crawler.logs, client.calls
 
 
-def test_crawler_routes_all_nine_supported_format_families(monkeypatch):
+def test_crawler_routes_all_ten_supported_format_families(monkeypatch):
     import webscout.crawler as crawler_module
 
     monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
@@ -102,6 +111,7 @@ def test_crawler_routes_all_nine_supported_format_families(monkeypatch):
     cases = [
         ("page.html", "text/html", b"<html><head><title>HTML fixture</title></head><body><h1>Public research</h1></body></html>", "html"),
         ("report.pdf", "application/pdf", b"%PDF-fixture", "pdf"),
+        ("chart.png", "image/png", _png_bytes(), "image"),
         ("data.csv", "text/csv", b"Indicator,2025\nGDP growth,3.1%\n", "csv"),
         ("data.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", _xlsx_bytes(), "xlsx"),
         ("report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", _docx_bytes(), "docx"),
@@ -207,3 +217,41 @@ def test_crawler_uses_optional_browser_html_before_extraction(monkeypatch):
     assert records[0]["browser_request_count"] == 4
     assert records[0]["browser_blocked_request_count"] == 2
     assert records[0]["status_code"] == 200
+
+
+
+def test_crawler_runs_opt_in_image_ocr_with_selected_language(monkeypatch):
+    import sys
+    import types
+    import webscout.crawler as crawler_module
+
+    url = "https://example.org/arabic.png"
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr("webscout.documents.get_available_ocr_languages", lambda: ["ara", "eng"])
+    ocr_calls = []
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(
+            image_to_string=lambda image, lang, timeout: ocr_calls.append(lang) or "تقرير الصومال"
+        ),
+    )
+    crawler = Crawler(
+        CrawlConfig(max_pages=1, max_depth=0, delay_seconds=0.5, obey_robots=True),
+        client=FakeClient({url: FakeResponse(_png_bytes(), "image/png")}),
+        sleep=lambda _: None,
+    )
+
+    records = crawler.run(
+        [url],
+        ExtractionPlan(),
+        ocr_images=True,
+        ocr_language="ara",
+    )
+
+    assert len(records) == 1
+    assert records[0]["document_type"] == "image"
+    assert records[0]["image_ocr_pages"] == [1]
+    assert "تقرير الصومال" in records[0]["text"]
+    assert ocr_calls == ["ara"]
+    assert any("Image OCR extracted text" in entry for entry in crawler.logs)
