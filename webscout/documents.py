@@ -44,8 +44,10 @@ def extract_image_document(
         raise ValueError("Image response is empty.")
     try:
         image = Image.open(BytesIO(content))
-    except (UnidentifiedImageError, OSError) as exc:
-        raise ValueError(f"Image could not be decoded: {type(exc).__name__}: {exc}") from exc
+    except Exception as exc:
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
+        raise ValueError(f"Image could not be decoded safely: {type(exc).__name__}: {exc}") from exc
 
     image_format = (image.format or "unknown").upper()
     supported_formats = {"PNG", "JPEG", "TIFF"}
@@ -69,7 +71,7 @@ def extract_image_document(
         "image_ocr_warnings": [],
         "image_page_extraction": [],
         "text": "",
-        "extraction_method": "pillow",
+        "extraction_method": "pillow+tesseract" if ocr_enabled else "pillow",
     }
     if not ocr_enabled:
         return record
@@ -113,8 +115,7 @@ def extract_image_document(
     for frame_index in range(min(frame_count, page_limit)):
         try:
             image.seek(frame_index)
-            frame = ImageOps.exif_transpose(image.copy())
-            frame_width, frame_height = frame.size
+            frame_width, frame_height = image.size
             if frame_width <= 0 or frame_height <= 0:
                 record["image_ocr_warnings"].append(
                     f"OCR skipped frame {frame_index + 1}: invalid image dimensions."
@@ -125,6 +126,8 @@ def extract_image_document(
                     f"OCR skipped frame {frame_index + 1}: {frame_width}x{frame_height} exceeds the {max_pixels_per_page:,}-pixel limit."
                 )
                 continue
+            # Check dimensions before copy/load so oversized pixel buffers are never decoded.
+            frame = ImageOps.exif_transpose(image.copy())
             frame.load()
             frame = frame.convert("RGB")
             record["image_ocr_attempted_pages"].append(frame_index + 1)
