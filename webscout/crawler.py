@@ -6,6 +6,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 from .extract import extract_page, discover_links
 from .documents import extract_pdf_document
+from .planner import score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
 
@@ -117,6 +118,9 @@ class Crawler:
                     else:
                         self.logs.append(f"Skipped unsupported content type {content_type or 'unknown'}: {url}")
                         continue
+                    relevance_score, matched_terms = score_record_relevance(record, plan.goal_terms)
+                    record["relevance_score"] = relevance_score
+                    record["matched_goal_terms"] = matched_terms
                     record["status_code"] = response.status_code
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
