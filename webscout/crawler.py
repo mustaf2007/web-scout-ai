@@ -203,6 +203,17 @@ class Crawler:
                             f"{prefix}. {guidance} WebScout will not attempt to bypass restrictions "
                             "and will not retry with evasion techniques."
                         )
+                        # A denied page may still have an explicitly advertised public
+                        # sitemap. Discover only those public URLs; do not retry the denied URL.
+                        if response.status_code == 403 and depth < self.config.max_depth:
+                            host = urlsplit(url).hostname or ""
+                            origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+                            if host not in discovered_hosts:
+                                discovered_hosts.add(host)
+                                for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
+                                    if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
+                                        queue.append((sitemap_url, depth + 1))
+                        self._sleep(self.config.delay_seconds)
                         continue
                     response.raise_for_status()
                     content_type = response.headers.get("content-type", "").lower()
