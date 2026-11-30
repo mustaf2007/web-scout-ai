@@ -166,3 +166,44 @@ def test_oversized_document_is_skipped_without_parser_invocation(monkeypatch):
 
     assert records == []
     assert any("Skipped oversized response" in entry for entry in crawler.logs)
+
+
+def test_crawler_uses_optional_browser_html_before_extraction(monkeypatch):
+    import webscout.crawler as crawler_module
+    import webscout.browser as browser_module
+
+    url = "https://example.org/app"
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr(
+        browser_module,
+        "render_javascript_page",
+        lambda *args, **kwargs: {
+            "html": "<html><head><title>Rendered application</title></head><body><main>Loaded by JavaScript</main></body></html>",
+            "url": url,
+            "status_code": 200,
+            "content_type": "text/html; charset=utf-8",
+            "request_count": 4,
+            "blocked_request_count": 2,
+            "response_bytes": 2048,
+        },
+    )
+    client = FakeClient({
+        url: FakeResponse(
+            b"<html><head><title>Shell</title></head><body><div id='app'></div></body></html>",
+            "text/html",
+        )
+    })
+    crawler = Crawler(
+        CrawlConfig(max_pages=1, max_depth=0, delay_seconds=0.5, obey_robots=True),
+        client=client,
+        sleep=lambda _: None,
+    )
+
+    records = crawler.run([url], ExtractionPlan(), render_javascript=True)
+
+    assert len(records) == 1
+    assert records[0]["title"] == "Rendered application"
+    assert records[0]["rendering_engine"] == "playwright"
+    assert records[0]["browser_request_count"] == 4
+    assert records[0]["browser_blocked_request_count"] == 2
+    assert records[0]["status_code"] == 200
