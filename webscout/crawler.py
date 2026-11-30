@@ -141,7 +141,7 @@ class Crawler:
             self.logs.append(f"Sitemap discovery found {len(results)} candidate public URLs at {origin}.")
         return results
 
-    def run(self, start_urls: list[str], plan: ExtractionPlan) -> list[dict]:
+    def run(self, start_urls: list[str], plan: ExtractionPlan, *, render_javascript: bool = False) -> list[dict]:
         owned_client = self._client is None
         client = self._client or httpx.Client(
             headers={
@@ -224,15 +224,41 @@ class Crawler:
                         self.logs.append(f"Skipped oversized response ({len(response.content)} bytes): {url}")
                         continue
 
+                    response_body = response.content
+                    response_text = getattr(response, "text", None)
+                    collected_status = response.status_code
+                    browser_metadata = None
+                    is_html_response = (
+                        "text/html" in content_type
+                        or "application/xhtml+xml" in content_type
+                        or response_body.lstrip().lower().startswith((b"<!doctype html", b"<html"))
+                    )
+                    if render_javascript and is_html_response:
+                        from .browser import render_javascript_page
+
+                        browser_metadata = render_javascript_page(
+                            url,
+                            timeout_seconds=self.config.timeout_seconds,
+                            max_html_bytes=self.config.max_response_bytes,
+                            allowed_hosts=host_allowlist,
+                            robots_allowed=self._robots_allowed,
+                            log=self.logs.append,
+                        )
+                        url = browser_metadata["url"]
+                        response_body = browser_metadata["html"].encode("utf-8")
+                        response_text = browser_metadata["html"]
+                        content_type = browser_metadata["content_type"]
+                        collected_status = browser_metadata["status_code"]
+
                     try:
                         record = extract_response(
-                            response.content,
+                            response_body,
                             content_type,
                             url,
                             plan,
                             html_extractor=extract_page,
                             pdf_extractor=extract_pdf_document,
-                            response_text=getattr(response, "text", None),
+                            response_text=response_text,
                         )
                     except UnsupportedDocumentType as exc:
                         self.logs.append(f"{exc}: {url}")
@@ -244,7 +270,11 @@ class Crawler:
                     relevance_score, matched_terms = score_record_relevance(record, plan.goal_terms)
                     record["relevance_score"] = relevance_score
                     record["matched_goal_terms"] = matched_terms
-                    record["status_code"] = response.status_code
+                    record["status_code"] = collected_status
+                    if browser_metadata:
+                        record["rendering_engine"] = "playwright"
+                        record["browser_request_count"] = browser_metadata["request_count"]
+                        record["browser_blocked_request_count"] = browser_metadata["blocked_request_count"]
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
