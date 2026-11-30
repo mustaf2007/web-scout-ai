@@ -81,7 +81,8 @@ def extract_statistical_observations(
                 for col_index, cell in enumerate(row)
                 if (match := _YEAR_RE.search(cell))
             }
-            if len(found) >= 2:
+            header_marker = any(cell.casefold() in {"indicator", "description", "item", "year", "years", "variable"} for cell in row)
+            if len(found) >= 2 or (len(found) == 1 and header_marker):
                 year_header_index, year_columns = row_index, found
                 break
         if year_header_index is None:
