@@ -26,7 +26,7 @@ def test_crawler_discovers_urls_advertised_by_public_sitemap(monkeypatch):
     class Client:
         def get(self, url, **kwargs):
             if url == "https://example.org/robots.txt":
-                return Response(200, text="User-agent: *\\nAllow: /\\nSitemap: https://example.org/sitemap.xml")
+                return Response(200, text="User-agent: *\nAllow: /\nSitemap: https://example.org/sitemap.xml")
             if url == "https://example.org/":
                 return Response(200, home)
             if url == "https://example.org/sitemap.xml":
