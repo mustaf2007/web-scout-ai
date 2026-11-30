@@ -9,6 +9,7 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.planner import build_plan
+from webscout.research import build_evidence_summary
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
@@ -49,6 +50,12 @@ with st.sidebar:
     st.subheader("Crawl controls")
     max_pages = st.slider("Maximum pages", 1, 50, 10)
     max_depth = st.slider("Link depth", 0, 3, 1)
+    discovery_scope = st.selectbox(
+        "Discovery scope",
+        options=["Relevant pages only", "Starting URLs only", "All same-host pages"],
+        index=0,
+        help="Relevant mode prioritizes same-host URL paths matching your research keywords. Starting URLs only disables link and sitemap expansion.",
+    )
     delay = st.slider("Delay per page (seconds)", 0.5, 10.0, 1.0, 0.5)
     obey_robots = st.checkbox("Respect robots.txt", value=True, disabled=True)
     st.caption("robots.txt checks are always enabled in this release.")
@@ -156,7 +163,8 @@ if st.button("Start collection", type="primary", use_container_width=True):
                     plan.fields = selected_fields
                 if selectors:
                     plan.css_selectors = selectors
-                config = CrawlConfig(max_pages=max_pages, max_depth=max_depth, delay_seconds=delay, obey_robots=True, max_response_bytes=5_000_000)
+                discovery_mode = {"Relevant pages only": "relevant", "Starting URLs only": "seed_only", "All same-host pages": "broad"}[discovery_scope]
+                config = CrawlConfig(max_pages=max_pages, max_depth=max_depth, delay_seconds=delay, obey_robots=True, max_response_bytes=5_000_000, discovery_mode=discovery_mode)
                 crawler = Crawler(config)
                 records = crawler.run(
                     urls,
@@ -237,14 +245,87 @@ if records:
         b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         if observations:
-            obs_df = pd.DataFrame(observations)
-            if "quality_status" in obs_df:
-                status_filter = st.multiselect("Quality status", sorted(obs_df["quality_status"].dropna().unique()), default=sorted(obs_df["quality_status"].dropna().unique()))
-                obs_df = obs_df[obs_df["quality_status"].isin(status_filter)]
-            st.dataframe(obs_df, use_container_width=True, hide_index=True)
-            a, b = st.columns(2)
-            a.download_button("Download observations (CSV)", obs_df.to_csv(index=False).encode("utf-8-sig"), "webscout_statistical_observations.csv", "text/csv", use_container_width=True)
-            b.download_button("Download observations (JSON)", json.dumps(obs_df.to_dict(orient="records"), ensure_ascii=False, indent=2).encode("utf-8"), "webscout_statistical_observations.json", "application/json", use_container_width=True)
+            st.markdown("#### Observation review")
+            st.caption("Review decisions are session-only. They do not overwrite the extractor's original quality status or source evidence.")
+            review_df = pd.DataFrame(observations).copy()
+            review_df["review_decision"] = "unreviewed"
+            review_df["reviewer_note"] = ""
+            editable_columns = {"review_decision", "reviewer_note"}
+            edited_review = st.data_editor(
+                review_df,
+                use_container_width=True,
+                hide_index=True,
+                key="webscout_observation_review",
+                disabled=[column for column in review_df.columns if column not in editable_columns],
+                column_config={
+                    "review_decision": st.column_config.SelectboxColumn(
+                        "Review decision",
+                        options=["unreviewed", "approved", "rejected"],
+                        required=True,
+                    ),
+                    "reviewer_note": st.column_config.TextColumn("Reviewer note", max_chars=500),
+                },
+            )
+            reviewed_records = edited_review.to_dict(orient="records")
+            approved_df = edited_review[edited_review["review_decision"] == "approved"].copy()
+            st.caption(
+                f"Review decisions: {int((edited_review['review_decision'] == 'approved').sum())} approved · "
+                f"{int((edited_review['review_decision'] == 'rejected').sum())} rejected · "
+                f"{int((edited_review['review_decision'] == 'unreviewed').sum())} unreviewed"
+            )
+            if not approved_df.empty:
+                st.warning("Manual approval is a reviewer decision, not a change to the machine-generated quality_status. Retain the original warnings when using these observations.")
+            status_filter = st.multiselect(
+                "Quality status filter",
+                sorted(edited_review["quality_status"].dropna().unique()),
+                default=sorted(edited_review["quality_status"].dropna().unique()),
+            )
+            filtered_review = edited_review[edited_review["quality_status"].isin(status_filter)]
+            a, b, c = st.columns(3)
+            a.download_button(
+                "Download all candidates (CSV)",
+                filtered_review.to_csv(index=False).encode("utf-8-sig"),
+                "webscout_statistical_observations.csv",
+                "text/csv",
+                use_container_width=True,
+            )
+            b.download_button(
+                "Download reviewed observations (JSON)",
+                json.dumps(reviewed_records, ensure_ascii=False, indent=2).encode("utf-8"),
+                "webscout_reviewed_observations.json",
+                "application/json",
+                use_container_width=True,
+            )
+            c.download_button(
+                "Download manually approved (CSV)",
+                approved_df.to_csv(index=False).encode("utf-8-sig"),
+                "webscout_approved_observations.csv",
+                "text/csv",
+                use_container_width=True,
+                disabled=approved_df.empty,
+            )
+            st.markdown("#### Evidence summary")
+            brief = build_evidence_summary(records, observations)
+            summary_sections = brief["sections"]
+            st.markdown("**Executive summary**")
+            st.write(summary_sections["executive_summary"])
+            st.markdown("**Key findings**")
+            for finding in summary_sections["key_findings"]:
+                st.write(f"• {finding}")
+            st.markdown("**Source description**")
+            st.write(summary_sections["source_description"])
+            validation = brief["validation"]
+            st.caption(
+                f"Word-limit validation: {'PASS' if validation['compliant'] else 'FAIL'} · "
+                f"{validation['total_words']}/{validation['total_limit']} narrative words. "
+                "Limits: 100-word summary, 25 words per finding, 30-word source description, 200 words total."
+            )
+            st.download_button(
+                "Download evidence summary (JSON)",
+                json.dumps(brief, ensure_ascii=False, indent=2).encode("utf-8"),
+                "webscout_evidence_summary.json",
+                "application/json",
+            )
         else:
             st.info("No year-aligned numeric observations were detected. Tables without explicit year headers are retained as source tables but are not converted into time-series observations.")
     with tabs[2]:
