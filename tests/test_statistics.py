@@ -17,3 +17,9 @@ def test_extracts_year_value_unit_and_source_from_table():
     assert gdp["value"] == 13.2
     assert gdp["unit"] == "US$ billion"
     assert gdp["source_url"] == "https://example.org/report.pdf"
+
+
+def test_deduplicates_repeated_rows():
+    table = [["Indicator", "2025"], ["Inflation", "6.8%"], ["Inflation", "6.8%"]]
+    rows = extract_statistical_observations([table], "https://example.org/cpi")
+    assert len(rows) == 1
