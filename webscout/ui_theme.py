@@ -4,25 +4,25 @@ THEMES = {
     "Light": {
         "background": "#F4F7FB", "surface": "#FFFFFF", "surface_alt": "#EEF2F8",
         "text": "#172033", "muted": "#637083", "border": "#E1E7F0",
-        "accent": "#2563EB", "accent_hover": "#1D4ED8", "accent_soft": "#EAF1FF",
+        "accent": "#2563EB", "accent_hover": "#1D4ED8", "accent_soft": "#EAF1FF", "accent_text": "#FFFFFF",
         "hero_start": "#FFFFFF", "hero_end": "#EAF1FF", "shadow": "0 12px 34px rgba(20, 39, 75, .07)",
     },
     "Dark": {
         "background": "#0B1220", "surface": "#111C2E", "surface_alt": "#18263A",
         "text": "#EDF3FB", "muted": "#9AABC0", "border": "#29384D",
-        "accent": "#7AA7FF", "accent_hover": "#9AB9FF", "accent_soft": "#172B4D",
+        "accent": "#7AA7FF", "accent_hover": "#9AB9FF", "accent_soft": "#172B4D", "accent_text": "#0B1220",
         "hero_start": "#142238", "hero_end": "#1A3152", "shadow": "0 14px 36px rgba(0, 0, 0, .22)",
     },
     "Ocean Blue": {
         "background": "#EEF7FB", "surface": "#FFFFFF", "surface_alt": "#E2F2F7",
         "text": "#102B3A", "muted": "#527080", "border": "#CDE2EA",
-        "accent": "#087EAA", "accent_hover": "#06688D", "accent_soft": "#DFF3FA",
+        "accent": "#087EAA", "accent_hover": "#06688D", "accent_soft": "#DFF3FA", "accent_text": "#FFFFFF",
         "hero_start": "#FFFFFF", "hero_end": "#DDF2F8", "shadow": "0 12px 34px rgba(8, 75, 102, .08)",
     },
     "Emerald": {
         "background": "#F1F7F2", "surface": "#FFFFFF", "surface_alt": "#E7F1E8",
         "text": "#183326", "muted": "#617669", "border": "#D5E4D7",
-        "accent": "#198754", "accent_hover": "#146C43", "accent_soft": "#E3F4E8",
+        "accent": "#198754", "accent_hover": "#146C43", "accent_soft": "#E3F4E8", "accent_text": "#FFFFFF",
         "hero_start": "#FFFFFF", "hero_end": "#E2F2E5", "shadow": "0 12px 34px rgba(24, 78, 45, .07)",
     },
 }
@@ -38,7 +38,7 @@ def build_theme_css(theme_name: str = "Light") -> str:
       --ws-surface-alt: {palette['surface_alt']}; --ws-text: {palette['text']};
       --ws-muted: {palette['muted']}; --ws-border: {palette['border']};
       --ws-accent: {palette['accent']}; --ws-accent-hover: {palette['accent_hover']};
-      --ws-accent-soft: {palette['accent_soft']}; --ws-shadow: {palette['shadow']};
+      --ws-accent-soft: {palette['accent_soft']}; --ws-accent-text: {palette['accent_text']}; --ws-shadow: {palette['shadow']};
     }}
     html, body, [data-testid="stAppViewContainer"] {{
       background: var(--ws-bg) !important; color: var(--ws-text) !important;
@@ -65,7 +65,7 @@ def build_theme_css(theme_name: str = "Light") -> str:
     .ws-brand-row {{ display:flex; align-items:center; gap:.8rem; margin-bottom:.65rem; }}
     .ws-mark {{
       width: 42px; height: 42px; border-radius: 13px; display:flex; align-items:center;
-      justify-content:center; color:white; font-size:1.25rem; font-weight:800;
+      justify-content:center; color:var(--ws-accent-text); font-size:1.25rem; font-weight:800;
       background: linear-gradient(145deg, var(--ws-accent), var(--ws-accent-hover));
       box-shadow: 0 7px 18px color-mix(in srgb, var(--ws-accent) 25%, transparent);
     }}
@@ -102,7 +102,7 @@ def build_theme_css(theme_name: str = "Light") -> str:
       border-color:var(--ws-border) !important;
     }}
     [data-testid="stButton"] button[kind="primary"] {{
-      background:var(--ws-accent) !important; color:#fff !important; border:1px solid var(--ws-accent) !important;
+      background:var(--ws-accent) !important; color:var(--ws-accent-text) !important; border:1px solid var(--ws-accent) !important;
       box-shadow:0 5px 14px color-mix(in srgb, var(--ws-accent) 22%, transparent);
     }}
     [data-testid="stButton"] button:hover, [data-testid="stDownloadButton"] button:hover {{
