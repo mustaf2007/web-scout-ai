@@ -3,7 +3,7 @@ from webscout.documents import extract_pdf_document
 
 class FakePage:
     def extract_text(self):
-        return "Somalia GDP report\\nReal GDP growth 3.1 percent"
+        return "Somalia GDP report\nReal GDP growth 3.1 percent"
 
     def extract_tables(self):
         return [[["Indicator", "2025"], ["Real GDP growth", "3.1%"]]]
