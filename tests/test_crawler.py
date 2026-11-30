@@ -30,3 +30,33 @@ def test_crawler_collects_seed_page_without_real_network(monkeypatch):
     assert len(records) == 1
     assert records[0]["title"] == "Example"
     assert records[0]["source_url"] == "https://example.com/"
+
+
+class ForbiddenResponse:
+    status_code = 403
+    headers = {"content-type": "text/html"}
+    content = b"Forbidden"
+    text = "Forbidden"
+    is_redirect = False
+
+    def raise_for_status(self):
+        raise AssertionError("403 should be handled as a crawl diagnostic")
+
+
+class ForbiddenClient:
+    def get(self, url, **kwargs):
+        if url.endswith("robots.txt"):
+            class Robots:
+                status_code = 404
+                text = ""
+            return Robots()
+        return ForbiddenResponse()
+
+
+def test_crawler_reports_forbidden_target_without_crashing(monkeypatch):
+    import webscout.crawler as crawler_module
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value if value.endswith("/") else value + "/")
+    crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=ForbiddenClient(), sleep=lambda _: None)
+    records = crawler.run(["https://blocked.example"], ExtractionPlan(fields=["title"]))
+    assert records == []
+    assert any("HTTP 403" in entry and "will not attempt to bypass" in entry for entry in crawler.logs)
