@@ -34,9 +34,9 @@ def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
     currency = re.search(r"(US\$|USD|SOS|\$|EUR|€)", combined, re.I)
     scale = re.search(r"\b(billion|million|thousand|bn|mn|000s)\b", combined, re.I)
     unit = "%" if is_percent else None
-    if currency:
+    if not is_percent and currency:
         unit = currency.group(1).upper()
-    if scale:
+    if not is_percent and scale:
         unit = f"{unit} {scale.group(1).lower()}".strip() if unit else scale.group(1).lower()
     return numeric, unit
 
