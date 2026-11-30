@@ -91,3 +91,29 @@ def parse_sitemap_locations(content: bytes | str, limit: int = 200) -> tuple[lis
     if root_name.endswith("urlset"):
         return locations[:limit], []
     raise ValueError(f"Unsupported sitemap format: {root_name}")
+
+
+def parse_json_document(content: bytes | str, source_url: str) -> dict:
+    """Preserve a public JSON/API response without guessing its schema."""
+    import json
+
+    parsed = json.loads(content)
+    if isinstance(parsed, list):
+        item_count = len(parsed)
+    elif isinstance(parsed, dict):
+        item_count = next(
+            (len(value) for value in parsed.values() if isinstance(value, list)),
+            0,
+        )
+    else:
+        item_count = 0
+    return {
+        "source_url": source_url,
+        "document_type": "json",
+        "title": (
+            parsed.get("title") or parsed.get("name") or ""
+            if isinstance(parsed, dict) else ""
+        ),
+        "json_data": parsed,
+        "item_count": item_count,
+    }
