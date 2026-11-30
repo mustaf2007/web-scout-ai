@@ -269,7 +269,6 @@ if records:
                         options=["unreviewed", "approved", "rejected"],
                         required=True,
                     ),
-                    "reviewer_note": st.column_config.TextColumn("Reviewer note", max_chars=500),
                 },
             )
             reviewed_records = edited_review.to_dict(orient="records")
