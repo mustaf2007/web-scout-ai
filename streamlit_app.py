@@ -74,6 +74,11 @@ if records:
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     feed_records = [record for record in records if record.get("document_type") == "feed"]
     json_records = [record for record in records if record.get("document_type") == "json"]
+    csv_records = [record for record in records if record.get("document_type") == "csv"]
+    spreadsheet_records = [record for record in records if record.get("document_type") == "xlsx"]
+    word_records = [record for record in records if record.get("document_type") == "docx"]
+    presentation_records = [record for record in records if record.get("document_type") == "pptx"]
+    xml_records = [record for record in records if record.get("document_type") == "xml"]
     c1, c2, c3, c4, c5, c6 = st.columns(6)
     c1.metric("Pages / documents", len(records))
     c2.metric("Unique source URLs", len({r.get("source_url") for r in records}))
@@ -81,6 +86,12 @@ if records:
     c4.metric("RSS / Atom feeds", len(feed_records))
     c5.metric("JSON API responses", len(json_records))
     c6.metric("Candidate observations", len(observations))
+    f1, f2, f3, f4, f5 = st.columns(5)
+    f1.metric("CSV datasets", len(csv_records))
+    f2.metric("Excel workbooks", len(spreadsheet_records))
+    f3.metric("Word documents", len(word_records))
+    f4.metric("Presentations", len(presentation_records))
+    f5.metric("XML documents", len(xml_records))
     statuses = pd.Series([item.get("quality_status", "incomplete") for item in observations]).value_counts().to_dict()
     q1, q2, q3 = st.columns(3)
     q1.metric("Validated", statuses.get("validated", 0))
@@ -98,7 +109,7 @@ if records:
         st.warning("Some resources returned HTTP 406. Use a documented public format, official download or API where available.")
     if any("Rate Limited" in entry or "HTTP 429" in entry for entry in logs):
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
-    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs"])
+    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "RSS / Atom feeds", "JSON APIs", "Crawler logs"])
     with tabs[0]:
         df = pd.DataFrame(records)
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -129,6 +140,49 @@ if records:
         else:
             st.info("No PDF documents were collected in this run.")
     with tabs[3]:
+        office_count = len(spreadsheet_records) + len(word_records) + len(presentation_records)
+        if office_count:
+            for index, record in enumerate(spreadsheet_records, start=1):
+                with st.expander(f"Excel {index}: {record.get('title') or record.get('source_url')}"):
+                    st.caption(f"Source: {record.get('source_url')} · Sheets: {record.get('sheet_count', 0)}")
+                    for sheet in record.get("sheets", []):
+                        st.markdown(f"**{sheet.get('title', 'Worksheet')}**")
+                        st.dataframe(pd.DataFrame(sheet.get("rows", [])), use_container_width=True, hide_index=True)
+            for index, record in enumerate(word_records, start=1):
+                with st.expander(f"Word {index}: {record.get('title') or record.get('source_url')}"):
+                    st.caption(f"Source: {record.get('source_url')}")
+                    st.text(record.get("text", "") or "No paragraph text was extracted.")
+                    for table_index, table in enumerate(record.get("tables", []), start=1):
+                        st.markdown(f"**Table {table_index}**")
+                        st.dataframe(pd.DataFrame(table), use_container_width=True, hide_index=True)
+            for index, record in enumerate(presentation_records, start=1):
+                with st.expander(f"PowerPoint {index}: {record.get('title') or record.get('source_url')}"):
+                    st.caption(f"Source: {record.get('source_url')} · Slides: {record.get('slide_count', 0)}")
+                    for slide in record.get("slides", []):
+                        st.markdown(f"**Slide {slide.get('slide')}**")
+                        for element in slide.get("elements", []):
+                            if isinstance(element, str):
+                                st.write(element)
+                            else:
+                                st.dataframe(pd.DataFrame(element.get("table", [])), use_container_width=True, hide_index=True)
+        else:
+            st.info("No Excel, Word or PowerPoint documents were collected in this run.")
+    with tabs[4]:
+        if csv_records:
+            for index, record in enumerate(csv_records, start=1):
+                with st.expander(f"CSV {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
+                    st.caption(f"Source: {record.get('source_url')} · Rows: {record.get('row_count', 0)} · Columns: {record.get('column_count', 0)}")
+                    table = (record.get("tables") or [[]])[0]
+                    st.dataframe(pd.DataFrame(table), use_container_width=True, hide_index=True)
+        else:
+            st.info("No CSV datasets were collected in this run.")
+        if xml_records:
+            st.subheader("Other XML documents")
+            st.dataframe(pd.DataFrame([
+                {"Title": record.get("title"), "Source URL": record.get("source_url"), "Elements": record.get("element_count", 0), "Text preview": record.get("text", "")[:500]}
+                for record in xml_records
+            ]), use_container_width=True, hide_index=True)
+    with tabs[5]:
         if feed_records:
             feed_summary = [
                 {"Feed title": record.get("title", ""), "Source URL": record.get("source_url", ""), "Entries": record.get("entry_count", 0)}
@@ -140,7 +194,7 @@ if records:
                     st.dataframe(pd.DataFrame(record.get("feed_entries", [])), use_container_width=True, hide_index=True)
         else:
             st.info("No publicly advertised RSS or Atom feeds were collected.")
-    with tabs[4]:
+    with tabs[6]:
         if json_records:
             api_summary = [
                 {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
@@ -152,7 +206,7 @@ if records:
                     st.json(record.get("json_data"))
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
-    with tabs[5]:
+    with tabs[7]:
         st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
