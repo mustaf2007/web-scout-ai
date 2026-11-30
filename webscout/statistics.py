@@ -3,12 +3,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_YEAR_RE = re.compile(r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)")
-_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?%?")
+_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
 
 
 def _clean(value: Any) -> str:
-    return " ".join(str(value or "").replace("\\n", " ").split())
+    return " ".join(str(value or "").replace("\n", " ").split())
 
 
 def _numeric_token(value: str) -> str | None:
@@ -17,7 +17,7 @@ def _numeric_token(value: str) -> str | None:
     if not match:
         return None
     token = match.group(0)
-    return token if re.search(r"\\d", token) else None
+    return token if re.search(r"\d", token) else None
 
 
 def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
@@ -31,8 +31,8 @@ def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
     except ValueError:
         return None, None
     combined = f"{context} {raw}"
-    currency = re.search(r"(US\\$|USD|SOS|\\$|EUR|€)", combined, re.I)
-    scale = re.search(r"\\b(billion|million|thousand|bn|mn|000s)\\b", combined, re.I)
+    currency = re.search(r"(US\$|USD|SOS|\$|EUR|€)", combined, re.I)
+    scale = re.search(r"\b(billion|million|thousand|bn|mn|000s)\b", combined, re.I)
     unit = "%" if is_percent else None
     if currency:
         unit = currency.group(1).upper()
@@ -122,7 +122,7 @@ def extract_statistical_observations(
                 if key in seen:
                     continue
                 seen.add(key)
-                geography_match = re.search(r"\\b(Somalia)\\b", f"{title} {header_context}", re.I)
+                geography_match = re.search(r"\b(Somalia)\b", f"{title} {header_context}", re.I)
                 context = f"{title} {label} {header_context}"
                 observations.append({
                     "indicator": label,
