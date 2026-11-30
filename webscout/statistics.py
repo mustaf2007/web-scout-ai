@@ -3,12 +3,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_YEAR_RE = re.compile(r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)")
-_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?%?")
+_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
 
 
 def _clean(value: Any) -> str:
-    return " ".join(str(value or "").replace("\\n", " ").split())
+    return " ".join(str(value or "").replace("\n", " ").split())
 
 
 def _numeric_token(value: str) -> str | None:
@@ -17,7 +17,7 @@ def _numeric_token(value: str) -> str | None:
     if not match:
         return None
     token = match.group(0)
-    return token if re.search(r"\\d", token) else None
+    return token if re.search(r"\d", token) else None
 
 
 def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
@@ -31,8 +31,8 @@ def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
     except ValueError:
         return None, None
     combined = f"{context} {raw}"
-    currency = re.search(r"(US\\$|USD|SOS|\\$|EUR|€)", combined, re.I)
-    scale = re.search(r"\\b(billion|million|thousand|bn|mn|000s)\\b", combined, re.I)
+    currency = re.search(r"(US\$|USD|SOS|\$|EUR|€)", combined, re.I)
+    scale = re.search(r"\b(billion|million|thousand|bn|mn|000s)\b", combined, re.I)
     unit = "%" if is_percent else None
     if not is_percent and currency:
         unit = currency.group(1).upper()
@@ -109,7 +109,6 @@ def extract_statistical_observations(
             ]
             headers.append(" / ".join(dict.fromkeys(parts)))
 
-        years_by_column: dict[int, int] = dict(year_columns)
         columns_by_year: dict[int, list[int]] = {}
         for col_index, year in year_columns:
             columns_by_year.setdefault(year, []).append(col_index)
@@ -142,9 +141,7 @@ def extract_statistical_observations(
                 if not populated:
                     continue
                 if len(populated) > 1:
-                    mapping_warning.append(
-                        f"Duplicate year header {year} has multiple populated columns; value mapping is ambiguous"
-                    )
+                    # Do not guess which duplicate year column is authoritative.
                     continue
                 value_column = populated[0]
                 if duplicate_header:
@@ -152,8 +149,7 @@ def extract_statistical_observations(
                         f"Duplicate year header {year}; selected the sole non-empty data column"
                     )
 
-                raw_value = row[value_column]
-                value, detected_unit = _number(raw_value, context)
+                value, detected_unit = _number(row[value_column], context)
                 if value is None:
                     continue
 
@@ -168,7 +164,7 @@ def extract_statistical_observations(
                     else detected_series
                 )
                 geography_match = re.search(
-                    r"\\b(Somalia)\\b",
+                    r"\b(Somalia)\b",
                     f"{source_title} {title} {context}",
                     re.I,
                 )
