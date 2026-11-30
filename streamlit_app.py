@@ -62,6 +62,12 @@ with st.sidebar:
     )
     if not ocr_dependencies_available:
         st.caption("OCR engine unavailable: PyMuPDF, pytesseract, Pillow and the Tesseract executable are required.")
+    ocr_extract_tables = st.checkbox(
+        "Recover table candidates from scanned PDFs (experimental)",
+        value=False,
+        disabled=not (ocr_dependencies_available and ocr_scanned_pdfs),
+        help="Uses Tesseract word positions to infer rows and columns. Candidates are review-only and are not added to statistical observations.",
+    )
 
 goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
 urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
@@ -99,6 +105,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
                     ocr_scanned_pdfs=ocr_scanned_pdfs,
                     ocr_max_pages=5,
                     ocr_language=ocr_language.strip() or "eng",
+                    ocr_extract_tables=ocr_extract_tables,
                 )
             st.session_state["records"] = records
             st.session_state["logs"] = crawler.logs
@@ -113,6 +120,10 @@ if records:
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
+    ocr_table_candidates = [
+        table for record in pdf_records
+        for table in record.get("pdf_ocr_table_candidates", [])
+    ]
     feed_records = [record for record in records if record.get("document_type") == "feed"]
     json_records = [record for record in records if record.get("document_type") == "json"]
     csv_records = [record for record in records if record.get("document_type") == "csv"]
@@ -127,6 +138,8 @@ if records:
     c4.metric("RSS / Atom feeds", len(feed_records))
     c5.metric("JSON API responses", len(json_records))
     c6.metric("Candidate observations", len(observations))
+    if ocr_table_candidates:
+        st.caption(f"Scanned-PDF OCR table candidates requiring review: {len(ocr_table_candidates)}")
     f1, f2, f3, f4, f5 = st.columns(5)
     f1.metric("CSV datasets", len(csv_records))
     f2.metric("Excel workbooks", len(spreadsheet_records))
@@ -182,6 +195,29 @@ if records:
                         st.write(f"OCR pages: {', '.join(map(str, record['pdf_ocr_pages']))}")
                     for warning in record.get("pdf_ocr_warnings", []):
                         st.warning(warning)
+                    candidates = record.get("pdf_ocr_table_candidates", [])
+                    if candidates:
+                        st.markdown("**OCR table candidates — review required**")
+                        for table_index, candidate in enumerate(candidates, start=1):
+                            st.caption(
+                                f"Page {candidate.get('page')} · {candidate.get('row_count')} rows · "
+                                f"{candidate.get('column_count')} columns · mean OCR confidence "
+                                f"{candidate.get('mean_confidence')}%"
+                            )
+                            st.dataframe(
+                                pd.DataFrame(candidate.get("rows", [])),
+                                use_container_width=True,
+                                hide_index=True,
+                            )
+                            for candidate_warning in candidate.get("warnings", []):
+                                st.warning(candidate_warning)
+                        st.download_button(
+                            "Download OCR table candidates (JSON)",
+                            json.dumps(candidates, ensure_ascii=False, indent=2).encode("utf-8"),
+                            f"pdf_{index}_ocr_table_candidates.json",
+                            "application/json",
+                            use_container_width=True,
+                        )
                     st.text(record.get("text", "")[:12000] or "No extractable text; this may be a scanned/image-only PDF.")
         else:
             st.info("No PDF documents were collected in this run.")
