@@ -12,6 +12,32 @@ class BrowserEngineUnavailable(RuntimeError):
     """Raised when Playwright or its Chromium browser cannot be installed."""
 
 
+_BLOCKED_RESOURCE_TYPES = {"image", "media", "font"}
+
+
+def browser_request_block_reason(
+    url: str,
+    resource_type: str,
+    *,
+    allowed_hosts: set[str],
+    request_count: int,
+    max_requests: int,
+) -> str | None:
+    """Return a reason to block an unsafe, excessive or nonessential request."""
+    try:
+        safe_url = validate_public_url(url)
+    except UnsafeURLError as exc:
+        return str(exc)
+    host = urlsplit(safe_url).hostname or ""
+    if host not in allowed_hosts:
+        return "Cross-host browser resource blocked."
+    if request_count > max_requests:
+        return "Browser request budget exceeded."
+    if resource_type in _BLOCKED_RESOURCE_TYPES:
+        return f"Browser resource type '{resource_type}' is disabled."
+    return None
+
+
 def _install_chromium(playwright) -> None:
     executable = Path(playwright.chromium.executable_path)
     if executable.is_file():
@@ -84,19 +110,20 @@ def render_javascript_page(
                 request_count += 1
                 request_url = request.url
                 try:
-                    parsed = urlsplit(request_url)
-                    if parsed.scheme not in {"http", "https"}:
-                        raise UnsafeURLError("Non-HTTP browser resource blocked.")
-                    safe_request_url = validate_public_url(request_url)
-                    host = urlsplit(safe_request_url).hostname or ""
-                    if host not in allowed_hosts:
-                        raise UnsafeURLError("Cross-host browser resource blocked.")
-                    if request_count > max_requests:
-                        raise UnsafeURLError("Browser request budget exceeded.")
-                    if request.resource_type in {"image", "media", "font"}:
+                    reason = browser_request_block_reason(
+                        request_url,
+                        request.resource_type,
+                        allowed_hosts=allowed_hosts,
+                        request_count=request_count,
+                        max_requests=max_requests,
+                    )
+                    if reason:
                         blocked_count += 1
+                        if log:
+                            log(f"Browser request blocked: {request_url} ({reason})")
                         route.abort()
                         return
+                    safe_request_url = validate_public_url(request_url)
                     if not robots_allowed(safe_request_url):
                         raise UnsafeURLError("robots.txt disallows this browser resource.")
                     # Do not let Chromium follow a redirect to an unchecked URL.
