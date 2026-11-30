@@ -1,1 +1,7 @@
-/* FILE_CONTENT_REPLACEMENT_REQUIRED:requirements.txt */
+streamlit>=1.40,<2
+httpx>=0.27,<1
+beautifulsoup4>=4.12,<5
+pandas>=2.2,<3
+pydantic>=2.8,<3
+huggingface_hub>=0.26,<2
+pytest>=8,<9

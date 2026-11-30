@@ -1,1 +1,11 @@
-/* FILE_CONTENT_REPLACEMENT_REQUIRED:.streamlit/config.toml */
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#F7F9FC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#172033"
+font = "sans serif"
+
+[server]
+maxUploadSize = 10
+headless = true

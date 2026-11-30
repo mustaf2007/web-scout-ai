@@ -1,1 +1,55 @@
-/* FILE_CONTENT_REPLACEMENT_REQUIRED:webscout/extract.py */
+from __future__ import annotations
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlsplit
+
+
+def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str, str] | None = None) -> dict:
+    soup = BeautifulSoup(html, "html.parser")
+    for node in soup(["script", "style", "noscript", "svg"]):
+        node.decompose()
+    title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    description_tag = soup.find("meta", attrs={"name": "description"})
+    description = description_tag.get("content", "").strip() if description_tag else ""
+    result: dict = {"source_url": url}
+    if "title" in fields:
+        result["title"] = title
+    if "description" in fields:
+        result["description"] = description
+    if "headings" in fields:
+        result["headings"] = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
+    if "text" in fields:
+        result["text"] = " ".join(soup.get_text(" ", strip=True).split())[:30_000]
+    if "links" in fields:
+        result["links"] = [urljoin(url, a.get("href")) for a in soup.find_all("a", href=True)][:200]
+    if "tables" in fields:
+        result["tables"] = [
+            [[cell.get_text(" ", strip=True) for cell in row.find_all(["th", "td"])] for row in table.find_all("tr")]
+            for table in soup.find_all("table")[:20]
+        ]
+    if "canonical" in fields:
+        canonical = soup.find("link", rel="canonical")
+        result["canonical"] = urljoin(url, canonical.get("href")) if canonical and canonical.get("href") else url
+    if "meta" in fields:
+        result["meta"] = {m.get("name") or m.get("property"): m.get("content", "") for m in soup.find_all("meta") if (m.get("name") or m.get("property")) and m.get("content")}
+    for name, selector in (css_selectors or {}).items():
+        try:
+            result[f"custom_{name}"] = [el.get_text(" ", strip=True)[:2000] for el in soup.select(selector)[:100]]
+        except Exception:
+            result[f"custom_{name}"] = []
+    return result
+
+
+def discover_links(html: str, base_url: str) -> list[str]:
+    soup = BeautifulSoup(html, "html.parser")
+    base_host = urlsplit(base_url).hostname
+    found, seen = [], set()
+    for anchor in soup.find_all("a", href=True):
+        candidate = urljoin(base_url, anchor["href"])
+        parsed = urlsplit(candidate)
+        if parsed.scheme not in {"http", "https"} or parsed.hostname != base_host:
+            continue
+        candidate = parsed._replace(fragment="").geturl()
+        if candidate not in seen:
+            seen.add(candidate)
+            found.append(candidate)
+    return found

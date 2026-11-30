@@ -1,1 +1,7 @@
-/* FILE_CONTENT_REPLACEMENT_REQUIRED:.gitignore */
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+.streamlit/secrets.toml
+*.py[cod]
+.DS_Store
