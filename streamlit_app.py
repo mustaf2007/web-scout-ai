@@ -18,7 +18,8 @@ st.markdown("""
 <div class="hero"><h1>WebScout AI</h1><p>Autonomous public-web data collection · Structured extraction · Source traceability</p></div>
 """, unsafe_allow_html=True)
 
-st.write("Describe the information you need, provide public website URLs, and let WebScout collect structured records.")
+st.write("Describe the information you need, provide public website or document URLs, and let WebScout collect structured records.")
+st.info("Supported formats: HTML · PDF · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
 with st.sidebar:
     st.subheader("Crawl controls")
     max_pages = st.slider("Maximum pages", 1, 50, 10)
@@ -26,13 +27,13 @@ with st.sidebar:
     delay = st.slider("Delay per page (seconds)", 0.5, 10.0, 1.0, 0.5)
     obey_robots = st.checkbox("Respect robots.txt", value=True, disabled=True)
     st.caption("robots.txt checks are always enabled in this release.")
-    st.caption("Only public HTTP(S) pages and publicly linked PDFs. Private/local addresses are blocked.")
-    st.caption("PDF text and tables are extracted when the server permits access.")
+    st.caption("Public HTTP(S) pages and supported public documents only. Private/local addresses are blocked.")
+    st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned PDFs are not OCR-processed yet.")
 
 goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
 urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
-with st.expander("Advanced extraction fields"):
-    selected_fields = st.multiselect("Fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
+with st.expander("Advanced HTML page extraction fields"):
+    selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
     selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
 
 if st.button("Start collection", type="primary", use_container_width=True):
