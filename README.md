@@ -10,7 +10,7 @@ WebScout AI collects publicly accessible HTML pages and linked PDF documents int
 - Conservative statistical observation extraction from HTML/PDF tables, retaining indicator label, year (when a year column is identifiable), numeric value, unit (when detectable), source URL, PDF page number and original row evidence.
 - CSV/JSON exports for all collected records and separate statistical-observation exports.
 - Optional CSS selectors and optional Hugging Face plan generation.
-- Explicit handling for HTTP 403, 406 and 429; no access-control evasion.
+- Explicit handling for HTTP 401/403/406/429; no access-control evasion. After a page-level 403, WebScout may still consult a sitemap explicitly advertised in the host's public robots.txt and collect other URLs that are independently public and robots-permitted. It never retries or bypasses the denied URL.
 - SSRF protections, response-size limits, request timeouts and per-page delay.
 
 ## Architecture
