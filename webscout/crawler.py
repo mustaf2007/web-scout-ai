@@ -111,8 +111,14 @@ class Crawler:
                         f"Sitemap discovery {category} (HTTP {response.status_code}): "
                         f"{safe_sitemap}. {guidance}"
                     )
+                    self._sleep(self.config.delay_seconds)
+                    continue
+                if len(response.content) > self.config.max_response_bytes:
+                    self.logs.append(f"Skipped oversized sitemap ({len(response.content)} bytes): {safe_sitemap}")
+                    self._sleep(self.config.delay_seconds)
                     continue
                 page_urls, child_sitemaps = parse_sitemap_locations(response.content, limit=200)
+                self._sleep(self.config.delay_seconds)
                 for candidate in page_urls:
                     try:
                         safe_candidate = validate_public_url(candidate)
