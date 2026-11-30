@@ -1,4 +1,5 @@
 from __future__ import annotations
+import importlib.util
 import json
 import os
 import pandas as pd
@@ -29,6 +30,17 @@ with st.sidebar:
     st.caption("robots.txt checks are always enabled in this release.")
     st.caption("Public HTTP(S) pages and supported public documents only. Private/local addresses are blocked.")
     st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned PDFs are not OCR-processed yet.")
+    browser_available = importlib.util.find_spec("playwright") is not None
+    render_javascript = st.checkbox(
+        "Render JavaScript pages (experimental)",
+        value=False,
+        disabled=not browser_available,
+        help="Uses an isolated Chromium session for HTML pages. Redirects, cross-host resources, images, media and fonts are blocked.",
+    )
+    if not browser_available:
+        st.caption("Browser engine unavailable: install the optional Playwright dependency to enable this mode.")
+    else:
+        st.caption("Browser mode is opt-in, slower, and limited to approved same-host public resources.")
 
 goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
 urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
@@ -59,7 +71,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
                     plan.css_selectors = selectors
                 config = CrawlConfig(max_pages=max_pages, max_depth=max_depth, delay_seconds=delay, obey_robots=True, max_response_bytes=5_000_000)
                 crawler = Crawler(config)
-                records = crawler.run(urls, plan)
+                records = crawler.run(urls, plan, render_javascript=render_javascript)
             st.session_state["records"] = records
             st.session_state["logs"] = crawler.logs
             st.session_state["planner_status"] = planner_status
