@@ -74,7 +74,7 @@ def _collect(monkeypatch, url: str, response: FakeResponse):
     monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
     client = FakeClient({url: response})
     crawler = Crawler(
-        CrawlConfig(max_pages=1, max_depth=0, delay_seconds=0, obey_robots=True),
+        CrawlConfig(max_pages=1, max_depth=0, delay_seconds=0.5, obey_robots=True),
         client=client,
         sleep=lambda _: None,
     )
@@ -136,7 +136,7 @@ def test_malformed_document_does_not_prevent_later_url_from_being_collected(monk
         good_url: FakeResponse(b'{"ok":true}', "application/json"),
     })
     crawler = Crawler(
-        CrawlConfig(max_pages=2, max_depth=0, delay_seconds=0, obey_robots=True),
+        CrawlConfig(max_pages=2, max_depth=0, delay_seconds=0.5, obey_robots=True),
         client=client,
         sleep=lambda _: None,
     )
@@ -155,9 +155,9 @@ def test_oversized_document_is_skipped_without_parser_invocation(monkeypatch):
 
     monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
     url = "https://example.org/large.csv"
-    client = FakeClient({url: FakeResponse(b"a,b\n" + b"x" * 128, "text/csv")})
+    client = FakeClient({url: FakeResponse(b"a,b\n" + b"x" * 10001, "text/csv")})
     crawler = Crawler(
-        CrawlConfig(max_pages=1, max_depth=0, delay_seconds=0, obey_robots=True, max_response_bytes=32),
+        CrawlConfig(max_pages=1, max_depth=0, delay_seconds=0.5, obey_robots=True, max_response_bytes=10000),
         client=client,
         sleep=lambda _: None,
     )
