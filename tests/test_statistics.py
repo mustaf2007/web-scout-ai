@@ -110,7 +110,11 @@ def test_ambiguous_duplicate_year_columns_are_not_silently_assigned():
         ["GDP", "10", "11", "12"],
     ]
     rows = extract_statistical_observations([table], "https://example.org", table_titles=["GDP"])
-    assert [(row["year"], row["value"]) for row in rows] == [(2020, 12.0)]
+    ambiguous = next(row for row in rows if row["year"] == 2019)
+    assert ambiguous["value"] is None
+    assert ambiguous["quality_status"] == "incomplete"
+    assert any("value mapping is ambiguous" in warning for warning in ambiguous["quality_warnings"])
+    assert next(row for row in rows if row["year"] == 2020)["value"] == 12.0
 
 
 def test_does_not_emit_observations_without_explicit_year_headers():
