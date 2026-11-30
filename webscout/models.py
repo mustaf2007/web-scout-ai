@@ -16,6 +16,7 @@ class ExtractionPlan(BaseModel):
     goal: str = "Extract useful public-page information"
     fields: list[str] = Field(default_factory=lambda: ["title", "description", "headings", "text"])
     css_selectors: dict[str, str] = Field(default_factory=dict)
+    goal_terms: list[str] = Field(default_factory=list)
 
     @field_validator("fields")
     @classmethod
