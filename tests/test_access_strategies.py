@@ -68,3 +68,23 @@ def test_crawler_collects_publicly_advertised_rss_feed(monkeypatch):
     feed_records = [record for record in records if record["document_type"] == "feed"]
     assert len(feed_records) == 1
     assert feed_records[0]["feed_entries"][0]["title"] == "Economic report"
+
+
+def test_crawler_does_not_fetch_host_when_robots_endpoint_is_forbidden(monkeypatch):
+    import webscout.crawler as crawler_module
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+
+    class RobotsForbidden:
+        status_code = 403
+        text = "Forbidden"
+
+    class Client:
+        def get(self, url, **kwargs):
+            if url.endswith("robots.txt"):
+                return RobotsForbidden()
+            raise AssertionError("Target page must not be requested when robots access is forbidden")
+
+    crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=Client(), sleep=lambda _: None)
+    records = crawler.run(["https://example.org/private-path"], ExtractionPlan())
+    assert records == []
+    assert any("robots.txt returned HTTP 403" in item for item in crawler.logs)
