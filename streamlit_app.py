@@ -9,19 +9,41 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.planner import build_plan
+from webscout.ui_theme import THEME_NAMES, build_theme_css
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
+
+# The selected theme is session-persistent and changes the complete application shell.
+with st.sidebar:
+    st.markdown("### Appearance")
+    theme_choice = st.selectbox(
+        "Color theme",
+        options=THEME_NAMES,
+        index=0,
+        help="Switch the application between Light, Dark, Ocean Blue and Emerald palettes.",
+    )
+    st.caption("Your theme selection applies across the workspace.")
+
+st.markdown(build_theme_css(theme_choice), unsafe_allow_html=True)
 st.markdown("""
-<style>
-.block-container{max-width:1420px;padding-top:2rem;padding-bottom:3rem}
-.hero{padding:1.6rem 1.8rem;border:1px solid #e4e9f2;border-radius:18px;background:linear-gradient(120deg,#f8fbff,#eef4ff)}
-.hero h1{font-size:2.15rem;margin:0;color:#172033}.hero p{color:#526078;margin:.45rem 0 0}
-[data-testid="stMetric"]{background:#fff;border:1px solid #e7ebf2;padding:14px;border-radius:12px}
-</style>
-<div class="hero"><h1>WebScout AI</h1><p>Autonomous public-web data collection · Structured extraction · Source traceability</p></div>
+<div class="ws-hero">
+  <div class="ws-brand-row">
+    <div class="ws-mark">W</div>
+    <div><p class="ws-eyebrow">Universal Web Intelligence</p><p style="font-size:.78rem;font-weight:700;margin:0;color:var(--ws-muted)">RESEARCH · EXTRACTION · EVIDENCE</p></div>
+  </div>
+  <h1>WebScout AI</h1>
+  <p>Turn public websites and documents into structured, traceable research data. Collect, inspect and export evidence through one focused workspace.</p>
+  <div class="ws-hero-meta">
+    <span class="ws-chip">● Public-web collection</span>
+    <span class="ws-chip">◎ Multi-format extraction</span>
+    <span class="ws-chip">↗ Source traceability</span>
+  </div>
+</div>
 """, unsafe_allow_html=True)
 
-st.write("Describe the information you need, provide public website or document URLs, and let WebScout collect structured records.")
+st.markdown('<p class="ws-section-kicker">01 / Research workspace</p>', unsafe_allow_html=True)
+st.markdown("### Define what you need to collect")
+st.write("Describe your research objective and provide public starting URLs. WebScout will build an extraction plan, collect permitted resources and organize the results for review.")
 st.info("Supported formats: HTML · PDF · PNG/JPEG/TIFF images · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
 with st.sidebar:
     st.subheader("Crawl controls")
@@ -94,11 +116,22 @@ with st.sidebar:
         help="Uses Tesseract word positions to infer rows and columns. Candidates are review-only and are not added to statistical observations.",
     )
 
-goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
-urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
-with st.expander("Advanced HTML page extraction fields"):
-    selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
-    selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
+with st.container(border=True):
+    goal = st.text_area(
+        "Research objective",
+        placeholder="Example: Collect the title, publication date, author and summary of public research articles.",
+        height=100,
+        help="Be specific about the information, indicators or fields you want to collect.",
+    )
+    urls_text = st.text_area(
+        "Starting URLs · one per line",
+        placeholder="https://example.org/research",
+        height=110,
+        help="Use public HTTP or HTTPS pages, feeds, APIs or direct document links.",
+    )
+    with st.expander("Advanced extraction settings"):
+        selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
+        selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
@@ -146,6 +179,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
 records = st.session_state.get("records", [])
 if records:
     st.divider()
+    st.markdown('<p class="ws-section-kicker">02 / Evidence and outputs</p>', unsafe_allow_html=True)
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
@@ -346,7 +380,7 @@ elif "records" in st.session_state:
         st.code("\n".join(logs))
 
 st.divider()
-st.caption("WebScout AI · Public-web collection only · Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.")
+st.markdown('<div style="padding:1rem 0;border-top:1px solid var(--ws-border);margin-top:1.5rem;color:var(--ws-muted);font-size:.78rem"><strong style="color:var(--ws-text)">WebScout AI</strong> &nbsp;·&nbsp; Public-web collection only &nbsp;·&nbsp; Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.</div>', unsafe_allow_html=True)
 
 if records:
     with tabs[9]:
