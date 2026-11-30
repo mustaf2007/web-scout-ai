@@ -129,7 +129,7 @@ def extract_statistical_observations(
                     "year": year,
                     "value": value,
                     "unit": unit,
-                    "series_type": _series_type(context),
+                    "series_type": _series_type(f"{context} {unit or ''}"),
                     "geography": geography_match.group(1) if geography_match else None,
                     "source_url": source_url,
                     "source_page": source_page,
