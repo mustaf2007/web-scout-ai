@@ -95,4 +95,8 @@ def test_html_signature_is_detected_when_server_mislabels_mime_type():
 def test_generic_xml_is_extracted_without_assuming_it_is_a_feed():
     result = _extract(b"<?xml version='1.0'?><catalog><item>Public data</item></catalog>", "application/xml", "https://example.org/catalog.xml")
     assert result["document_type"] == "xml"
-    assert "Public data" in result["text"]
+    assert result["xml_root"] == "catalog"
+    assert result["element_count"] == 2
+    assert result["text"] == "Public data\nPublic data"
+    assert "\\\\n" not in result["text"]
+    assert result["provenance"]["source_url"] == "https://example.org/catalog.xml"
