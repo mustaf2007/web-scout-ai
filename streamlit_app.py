@@ -73,12 +73,14 @@ if records:
     observations = [item for record in records for item in record.get("statistical_observations", [])]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     feed_records = [record for record in records if record.get("document_type") == "feed"]
-    c1, c2, c3, c4, c5 = st.columns(5)
+    json_records = [record for record in records if record.get("document_type") == "json"]
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
     c1.metric("Pages / documents", len(records))
     c2.metric("Unique source URLs", len({r.get("source_url") for r in records}))
     c3.metric("PDF documents", len(pdf_records))
     c4.metric("RSS / Atom feeds", len(feed_records))
-    c5.metric("Candidate observations", len(observations))
+    c5.metric("JSON API responses", len(json_records))
+    c6.metric("Candidate observations", len(observations))
     statuses = pd.Series([item.get("quality_status", "incomplete") for item in observations]).value_counts().to_dict()
     q1, q2, q3 = st.columns(3)
     q1.metric("Validated", statuses.get("validated", 0))
@@ -96,7 +98,7 @@ if records:
         st.warning("Some resources returned HTTP 406. Use a documented public format, official download or API where available.")
     if any("Rate Limited" in entry or "HTTP 429" in entry for entry in logs):
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
-    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "RSS / Atom feeds", "Crawler logs"])
+    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs"])
     with tabs[0]:
         df = pd.DataFrame(records)
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -139,6 +141,18 @@ if records:
         else:
             st.info("No publicly advertised RSS or Atom feeds were collected.")
     with tabs[4]:
+        if json_records:
+            api_summary = [
+                {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
+                for record in json_records
+            ]
+            st.dataframe(pd.DataFrame(api_summary), use_container_width=True, hide_index=True)
+            for index, record in enumerate(json_records, start=1):
+                with st.expander(f"JSON response {index}: {record.get('title') or record.get('source_url')}"):
+                    st.json(record.get("json_data"))
+        else:
+            st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
+    with tabs[5]:
         st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
