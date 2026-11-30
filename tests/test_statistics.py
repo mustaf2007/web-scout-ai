@@ -15,11 +15,11 @@ def test_extracts_year_value_unit_and_source_from_table():
     assert gdp_growth["source_page"] == 4
     gdp = next(row for row in rows if row["indicator"] == "GDP (US$ billion)" and row["year"] == 2025)
     assert gdp["value"] == 13.2
-    assert gdp["unit"] == "US$"
+    assert gdp["unit"] == "US$ billion"
     assert gdp["source_url"] == "https://example.org/report.pdf"
     assert gdp["table_title"] == "Somalia GDP, current prices (US$ billion)"
     assert gdp["geography"] == "Somalia"
-    assert gdp["quality_status"] == "validated"
+    assert gdp["quality_status"] == "needs_review"
 
 
 def test_skips_numeric_row_identifiers_and_uses_text_label_column():
