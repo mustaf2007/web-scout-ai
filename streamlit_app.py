@@ -83,6 +83,14 @@ if records:
         st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages were collected. Check the URL, network response and crawler logs.")
+    logs = st.session_state.get("logs", [])
+    if any("HTTP 403" in entry for entry in logs):
+        st.warning(
+            "The target website refused WebScout's request (HTTP 403). "
+            "This is a restriction imposed by the website, not a Streamlit deployment failure. "
+            "WebScout does not bypass access controls. Try an official public API or another "
+            "publicly accessible source."
+        )
     with st.expander("Crawler logs"):
         st.code("\n".join(st.session_state.get("logs", [])))
 
