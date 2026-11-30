@@ -2,6 +2,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import pandas as pd
 import streamlit as st
 from webscout.crawler import Crawler
@@ -41,6 +42,26 @@ with st.sidebar:
         st.caption("Browser engine unavailable: install the optional Playwright dependency to enable this mode.")
     else:
         st.caption("Browser mode is opt-in, slower, and limited to approved same-host public resources.")
+    ocr_dependencies_available = (
+        importlib.util.find_spec("fitz") is not None
+        and importlib.util.find_spec("pytesseract") is not None
+        and importlib.util.find_spec("PIL") is not None
+        and shutil.which("tesseract") is not None
+    )
+    ocr_scanned_pdfs = st.checkbox(
+        "OCR scanned PDF pages (experimental)",
+        value=False,
+        disabled=not ocr_dependencies_available,
+        help="OCR runs only on pages without extractable text. It is limited to five pages per PDF by default.",
+    )
+    ocr_language = st.text_input(
+        "OCR language code",
+        value="eng",
+        disabled=not ocr_scanned_pdfs,
+        help="Use installed Tesseract language codes, for example eng or ara. Multiple languages can be joined with '+'.",
+    )
+    if not ocr_dependencies_available:
+        st.caption("OCR engine unavailable: PyMuPDF, pytesseract, Pillow and the Tesseract executable are required.")
 
 goal = st.text_area("What information should the agent collect?", placeholder="Example: Collect the title, publication date, author and summary of public research articles.", height=90)
 urls_text = st.text_area("Starting URLs (one per line)", placeholder="https://example.org/research", height=110)
@@ -71,7 +92,14 @@ if st.button("Start collection", type="primary", use_container_width=True):
                     plan.css_selectors = selectors
                 config = CrawlConfig(max_pages=max_pages, max_depth=max_depth, delay_seconds=delay, obey_robots=True, max_response_bytes=5_000_000)
                 crawler = Crawler(config)
-                records = crawler.run(urls, plan, render_javascript=render_javascript)
+                records = crawler.run(
+                    urls,
+                    plan,
+                    render_javascript=render_javascript,
+                    ocr_scanned_pdfs=ocr_scanned_pdfs,
+                    ocr_max_pages=5,
+                    ocr_language=ocr_language.strip() or "eng",
+                )
             st.session_state["records"] = records
             st.session_state["logs"] = crawler.logs
             st.session_state["planner_status"] = planner_status
@@ -143,12 +171,17 @@ if records:
             st.info("No year-aligned numeric observations were detected. Tables without explicit year headers are retained as source tables but are not converted into time-series observations.")
     with tabs[2]:
         if pdf_records:
-            pdf_summary = [{key: record.get(key) for key in ["title", "source_url", "page_count", "pdf_pages_with_text"]} for record in pdf_records]
+            pdf_summary = [{key: record.get(key) for key in ["title", "source_url", "page_count", "pdf_pages_with_text", "pdf_ocr_page_count", "pdf_ocr_status"]} for record in pdf_records]
             st.dataframe(pd.DataFrame(pdf_summary), use_container_width=True, hide_index=True)
             for index, record in enumerate(pdf_records, start=1):
                 with st.expander(f"PDF {index}: {record.get('title') or record.get('source_url')}"):
                     st.write(f"Source: {record.get('source_url')}")
-                    st.write(f"Pages processed: {record.get('page_count', 0)}")
+                    st.write(f"Pages processed: {record.get('pages_processed', record.get('page_count', 0))} / {record.get('page_count', 0)}")
+                    st.write(f"OCR status: {record.get('pdf_ocr_status', 'disabled')}")
+                    if record.get("pdf_ocr_pages"):
+                        st.write(f"OCR pages: {', '.join(map(str, record['pdf_ocr_pages']))}")
+                    for warning in record.get("pdf_ocr_warnings", []):
+                        st.warning(warning)
                     st.text(record.get("text", "")[:12000] or "No extractable text; this may be a scanned/image-only PDF.")
         else:
             st.info("No PDF documents were collected in this run.")
