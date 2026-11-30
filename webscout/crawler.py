@@ -209,6 +209,8 @@ class Crawler:
                         record = extract_pdf_document(response.content, url)
                     elif "html" in content_type or "text/html" in content_type:
                         record = extract_page(response.text, url, plan.fields, plan.css_selectors)
+                    elif "json" in content_type or urlsplit(url).path.lower().endswith(".json"):
+                        record = parse_json_document(response.content, url)
                     elif any(token in content_type for token in ("rss", "atom", "xml")) or urlsplit(url).path.lower().endswith((".rss", ".atom", ".xml")):
                         record = parse_feed(response.content, url)
                     else:
