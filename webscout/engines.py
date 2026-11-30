@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .discovery import parse_feed, parse_json_document
+from .documents import extract_image_document
 
 
 class UnsupportedDocumentType(ValueError):
@@ -150,6 +151,9 @@ def extract_response(
     html_extractor,
     pdf_extractor,
     response_text: str | None = None,
+    image_ocr: bool = False,
+    image_ocr_language: str = "eng",
+    image_ocr_max_pages: int = 5,
 ) -> dict[str, Any]:
     """Route a response to a format-specific engine and return a traceable record.
 
@@ -160,7 +164,16 @@ def extract_response(
     suffix = _extension(source_url)
     prefix = content[:16].lstrip()
 
-    if mime == "application/pdf" or suffix == ".pdf" or content.startswith(b"%PDF-"):
+    if mime in {"image/png", "image/jpeg", "image/tiff"} or suffix in {".png", ".jpg", ".jpeg", ".tif", ".tiff"}:
+        record = extract_image_document(
+            content,
+            source_url,
+            ocr_enabled=image_ocr,
+            ocr_language=image_ocr_language,
+            max_pages=image_ocr_max_pages,
+        )
+        method = "pillow+tesseract" if image_ocr else "pillow"
+    elif mime == "application/pdf" or suffix == ".pdf" or content.startswith(b"%PDF-"):
         record = pdf_extractor(content, source_url)
         method = "pdfplumber"
     elif mime in {"text/html", "application/xhtml+xml"} or suffix in {".html", ".htm"} or prefix.lower().startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
