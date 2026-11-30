@@ -109,14 +109,14 @@ if records:
         else:
             st.info("No PDF documents were collected in this run.")
     with tabs[3]:
-        st.code("\\n".join(st.session_state.get("logs", [])) or "No log entries")
+        st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
     logs = st.session_state.get("logs", [])
     if any("HTTP 403" in entry for entry in logs):
         st.warning("The target website refused WebScout's request (HTTP 403). This is a site-side restriction, not a Streamlit deployment failure. WebScout does not bypass access controls.")
     with st.expander("Crawler logs"):
-        st.code("\\n".join(logs))
+        st.code("\n".join(logs))
 
 st.divider()
 st.caption("WebScout AI · Public-web collection only · Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.")
