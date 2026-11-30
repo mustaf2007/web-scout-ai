@@ -150,6 +150,7 @@ class Crawler:
         ocr_scanned_pdfs: bool = False,
         ocr_max_pages: int = 10,
         ocr_language: str = "eng",
+        ocr_extract_tables: bool = False,
     ) -> list[dict]:
         owned_client = self._client is None
         client = self._client or httpx.Client(
@@ -273,6 +274,7 @@ class Crawler:
                                     ocr_scanned=ocr_scanned_pdfs,
                                     ocr_max_pages=ocr_max_pages,
                                     ocr_language=ocr_language,
+                                    ocr_extract_tables=ocr_extract_tables,
                                 )
                             ),
                             response_text=response_text,
