@@ -9,7 +9,7 @@ import httpx
 
 from .extract import extract_page, discover_links
 from .documents import extract_pdf_document
-from .discovery import discover_feed_urls, parse_feed, parse_json_document, parse_sitemap_locations
+from .discovery import discover_feed_urls, parse_sitemap_locations\nfrom .engines import extract_response, UnsupportedDocumentType
 from .diagnostics import classify_http_response
 from .planner import score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
@@ -217,21 +217,26 @@ class Crawler:
                         continue
                     response.raise_for_status()
                     content_type = response.headers.get("content-type", "").lower()
-                    is_pdf = "application/pdf" in content_type or urlsplit(url).path.lower().endswith(".pdf")
+                    is_pdf = "application/pdf" in content_type or urlsplit(url).path.lower().endswith(".pdf") or response.content.startswith(b"%PDF-")
                     if len(response.content) > self.config.max_response_bytes:
                         self.logs.append(f"Skipped oversized response ({len(response.content)} bytes): {url}")
                         continue
 
-                    if is_pdf:
-                        record = extract_pdf_document(response.content, url)
-                    elif "html" in content_type or "text/html" in content_type:
-                        record = extract_page(response.text, url, plan.fields, plan.css_selectors)
-                    elif "json" in content_type or urlsplit(url).path.lower().endswith(".json"):
-                        record = parse_json_document(response.content, url)
-                    elif any(token in content_type for token in ("rss", "atom", "xml")) or urlsplit(url).path.lower().endswith((".rss", ".atom", ".xml")):
-                        record = parse_feed(response.content, url)
-                    else:
-                        self.logs.append(f"Skipped unsupported content type {content_type or 'unknown'}: {url}")
+                    try:
+                        record = extract_response(
+                            response.content,
+                            content_type,
+                            url,
+                            plan,
+                            html_extractor=extract_page,
+                            pdf_extractor=extract_pdf_document,
+                            response_text=getattr(response, "text", None),
+                        )
+                    except UnsupportedDocumentType as exc:
+                        self.logs.append(f"{exc}: {url}")
+                        continue
+                    except Exception as exc:
+                        self.logs.append(f"Extraction failed for {url}: {type(exc).__name__}: {exc}")
                         continue
 
                     relevance_score, matched_terms = score_record_relevance(record, plan.goal_terms)
