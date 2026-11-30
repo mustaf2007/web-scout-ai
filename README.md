@@ -7,7 +7,7 @@ It is designed to maximize coverage of publicly accessible resources—not to by
 ## Current capabilities
 
 ### Discovery and collection
-- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, response-size limits and per-page delays.
+- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, response-size limits and per-page delays.\n- Optional Playwright/Chromium rendering for JavaScript-dependent HTML pages. It is opt-in; static HTTP extraction remains the default.
 - robots.txt policy checks. If robots.txt returns 401/403/429 or cannot be retrieved due to a server/network failure, the host is paused because permission cannot be verified. A missing robots.txt (404/410) is treated as no published robots rules.
 - Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal.
 - RSS 2.0 and Atom feed discovery from advertised alternate links.
@@ -15,7 +15,7 @@ It is designed to maximize coverage of publicly accessible resources—not to by
 - Explicit HTTP 401/403/406/429 diagnostics. No access-control evasion or retry with evasion techniques.
 
 ### Extraction engines
-- HTML: titles, descriptions, headings, text, links, metadata, canonical URLs and tables.
+- HTML: titles, descriptions, headings, text, links, metadata, canonical URLs and tables. Optional browser mode extracts the rendered DOM when scripts populate the page.
 - PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable.
 - CSV: delimited rows and columns.
 - Excel XLSX: worksheet names and cell values.
@@ -60,7 +60,7 @@ Optional AI planning: set `HF_TOKEN` and optionally `HF_MODEL` in the environmen
 
 ## Deploy to Streamlit Community Cloud
 
-Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud installs dependencies from `requirements.txt`. Verify the deployment after updates before relying on new features.
+Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud installs Python dependencies from `requirements.txt` and Linux packages listed in `packages.txt`. The first browser-mode run may download Chromium; verify the deployment after updates before relying on browser extraction.
 
 ## Known limitations
 
