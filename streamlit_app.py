@@ -81,6 +81,8 @@ if records:
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
     st.caption(st.session_state.get("planner_status", ""))
+    if any("HTTP 406" in entry for entry in st.session_state.get("logs", [])):
+        st.warning("Some linked documents returned HTTP 406. These files were not collected; WebScout will not attempt to bypass the server restriction. Use an official public download or API where available.")
     tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Crawler logs"])
     with tabs[0]:
         df = pd.DataFrame(records)
