@@ -6,6 +6,7 @@ import shutil
 import pandas as pd
 import streamlit as st
 from webscout.crawler import Crawler
+from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.planner import build_plan
 
@@ -48,22 +49,38 @@ with st.sidebar:
         and importlib.util.find_spec("PIL") is not None
         and shutil.which("tesseract") is not None
     )
+    available_ocr_languages = (
+        get_available_ocr_languages() if ocr_dependencies_available else []
+    )
+    ocr_runtime_available = ocr_dependencies_available and bool(available_ocr_languages)
     ocr_scanned_pdfs = st.checkbox(
         "OCR scanned PDF pages (experimental)",
         value=False,
-        disabled=not ocr_dependencies_available,
+        disabled=not ocr_runtime_available,
         help="OCR runs only on pages without extractable text. It is limited to five pages per PDF by default.",
     )
-    ocr_language = st.text_input(
-        "OCR language code",
-        value="eng",
-        disabled=not ocr_scanned_pdfs,
-        help="Use installed Tesseract language codes: eng (English), ara (Arabic), or eng+ara for mixed documents.",
+    default_ocr_languages = (
+        ["eng"] if "eng" in available_ocr_languages
+        else available_ocr_languages[:1]
     )
+    selected_ocr_languages = st.multiselect(
+        "OCR languages",
+        options=available_ocr_languages,
+        default=default_ocr_languages,
+        disabled=not ocr_scanned_pdfs,
+        help="Select one or more installed Tesseract languages. Select both eng and ara for mixed English-Arabic pages.",
+    )
+    ocr_language = "+".join(selected_ocr_languages)
     if not ocr_dependencies_available:
         st.caption("OCR engine unavailable: PyMuPDF, pytesseract, Pillow and the Tesseract executable are required.")
+    elif not available_ocr_languages:
+        st.warning("Tesseract is installed, but no recognition language data could be detected. Install trained-data packages to enable OCR.")
     elif ocr_scanned_pdfs:
-        st.caption("Installed OCR languages include English (eng) and Arabic (ara). Use eng+ara for mixed-language pages.")
+        st.caption(
+            "Detected installed OCR languages: "
+            + ", ".join(available_ocr_languages)
+            + ". Select multiple languages for mixed-language pages."
+        )
     ocr_extract_tables = st.checkbox(
         "Recover table candidates from scanned PDFs (experimental)",
         value=False,
@@ -79,7 +96,9 @@ with st.expander("Advanced HTML page extraction fields"):
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
-    if not urls:
+    if ocr_scanned_pdfs and not ocr_language:
+        st.error("Select at least one installed OCR language.")
+    elif not urls:
         st.error("Enter at least one URL.")
     elif len(urls) > 10:
         st.error("For this release, provide no more than 10 starting URLs per run.")
@@ -106,7 +125,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
                     render_javascript=render_javascript,
                     ocr_scanned_pdfs=ocr_scanned_pdfs,
                     ocr_max_pages=5,
-                    ocr_language=ocr_language.strip() or "eng",
+                    ocr_language=ocr_language,
                     ocr_extract_tables=ocr_extract_tables,
                 )
             st.session_state["records"] = records

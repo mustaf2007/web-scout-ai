@@ -1,4 +1,8 @@
-from webscout.documents import extract_pdf_document
+from webscout.documents import (
+    _ocr_scanned_pages,
+    extract_pdf_document,
+    get_available_ocr_languages,
+)
 
 
 class FakePage:
@@ -91,6 +95,7 @@ def test_scanned_pdf_page_uses_optional_ocr_and_preserves_page_method(monkeypatc
         sys.modules,
         "pytesseract",
         types.SimpleNamespace(
+            get_languages=lambda config="": ["eng", "ara", "osd"],
             image_to_string=lambda image, lang, timeout: (
                 "تقرير الصومال 2025" if lang == "ara" else "Somalia GDP report 2025"
             )
@@ -146,3 +151,69 @@ def test_pdf_ocr_is_disabled_by_default(monkeypatch):
     )
     assert result["pdf_ocr_status"] == "disabled"
     assert result["pdf_ocr_pages"] == []
+
+
+def test_available_ocr_languages_are_detected_and_orientation_data_is_excluded(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr("webscout.documents.shutil.which", lambda _: "/usr/bin/tesseract")
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(get_languages=lambda config="": ["osd", "ara", "eng", "ara"]),
+    )
+    assert get_available_ocr_languages() == ["ara", "eng"]
+
+
+def test_available_ocr_languages_empty_when_tesseract_is_missing(monkeypatch):
+    monkeypatch.setattr("webscout.documents.shutil.which", lambda _: None)
+    assert get_available_ocr_languages() == []
+
+
+def test_available_ocr_languages_empty_when_language_discovery_fails(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr("webscout.documents.shutil.which", lambda _: "/usr/bin/tesseract")
+
+    def fail_discovery(config=""):
+        raise RuntimeError("trained data unavailable")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(get_languages=fail_discovery),
+    )
+    assert get_available_ocr_languages() == []
+
+
+def test_ocr_skips_requested_language_when_trained_data_is_not_installed(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr("webscout.documents.shutil.which", lambda _: "/usr/bin/tesseract")
+    monkeypatch.setitem(sys.modules, "fitz", types.SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(get_languages=lambda config="": ["eng", "osd"]),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "PIL",
+        types.SimpleNamespace(Image=types.SimpleNamespace()),
+    )
+    pages = [{"page": 1, "text": "", "extraction_method": "no_text_layer"}]
+
+    result = _ocr_scanned_pages(
+        b"%PDF-scanned",
+        pages,
+        max_pages=1,
+        language="ara",
+        dpi=150,
+    )
+
+    assert result[1] == []
+    assert result[2] == []
+    assert any("language data is not installed for: ara" in warning for warning in result[4])
