@@ -200,7 +200,7 @@ def extract_response(
                 "source_url": source_url,
                 "document_type": "xml",
                 "title": root_name,
-                "text": "\\n".join(values)[:120000],
+                "text": "\n".join(values)[:120000],
                 "xml_root": root_name,
                 "element_count": sum(1 for _ in root.iter()),
             }
