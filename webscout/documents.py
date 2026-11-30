@@ -29,19 +29,20 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
                 if any(any(cell for cell in row) for row in rows):
                     pdf_tables.append({"page": page_number, "table_index": table_index, "title": "", "rows": rows})
 
+    title = str(metadata.get("Title") or "").strip()
     observations = []
     for table_item in pdf_tables:
         observations.extend(
             extract_statistical_observations(
                 [table_item["rows"]], source_url, source_page=table_item["page"],
-                table_titles=[title or table_item["title"]],\n                table_indices=[table_item["table_index"]],
+                table_titles=[title or table_item["title"]],
+                table_indices=[table_item["table_index"]],
             )
         )
 
     combined_text = "\n\n".join(
         f"[Page {item['page']}]\n{item['text']}" for item in page_text
     )
-    title = str(metadata.get("Title") or "").strip()
     return {
         "source_url": source_url,
         "document_type": "pdf",
