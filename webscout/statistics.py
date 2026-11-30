@@ -141,7 +141,43 @@ def extract_statistical_observations(
                 if not populated:
                     continue
                 if len(populated) > 1:
-                    # Do not guess which duplicate year column is authoritative.
+                    # Surface the ambiguous year as an incomplete observation instead
+                    # of silently dropping it or choosing an arbitrary source column.
+                    geography_match = re.search(
+                        r"\\b(Somalia)\\b",
+                        f"{source_title} {title} {context}",
+                        re.I,
+                    )
+                    warnings = [
+                        f"Duplicate year header {year} has multiple populated columns; value mapping is ambiguous",
+                        "Value omitted because the source does not identify the authoritative duplicate column",
+                    ]
+                    if not title:
+                        warnings.append("Table title not captured")
+                    if not geography_match:
+                        warnings.append("Geographic coverage not explicit in captured page or table context")
+                    observations.append({
+                        "indicator": label,
+                        "year": year,
+                        "value": None,
+                        "unit": None,
+                        "unit_source": "unknown",
+                        "series_type": detected_series,
+                        "geography": geography_match.group(1) if geography_match else None,
+                        "source_title": _clean(source_title) or None,
+                        "source_url": source_url,
+                        "source_page": source_page,
+                        "source_page_type": "pdf_page" if source_page is not None else "html_page",
+                        "table_index": table_indices[table_index] if table_indices and table_index < len(table_indices) else table_index,
+                        "table_title": title or None,
+                        "table_headers": headers,
+                        "year_header_mapping": {str(y): cols for y, cols in columns_by_year.items()},
+                        "original_row": row,
+                        "unit_context": context[:800],
+                        "evidence": " | ".join(row)[:1200],
+                        "quality_status": "incomplete",
+                        "quality_warnings": warnings,
+                    })
                     continue
                 value_column = populated[0]
                 if duplicate_header:
