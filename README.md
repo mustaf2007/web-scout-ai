@@ -79,7 +79,7 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Enable **OCR scanned PDF pages (experimental)** in the sidebar. OCR is off by default.
 - WebScout first attempts normal PDF text extraction and OCRs only pages without a text layer.
 - OCR is limited to five scanned pages per PDF, 150 DPI, a maximum of 20 million rendered pixels per page and a 30-second Tesseract timeout per page.
-- English (eng) is the default language. Other languages require their Tesseract trained-data packages to be installed in the deployment image; the language field accepts installed Tesseract language codes such as ara or combinations such as eng+ara.
+- English (eng) is the default language. English and Arabic trained data (ara) are installed in the deployment image and CI. Select `ara` for Arabic documents or `eng+ara` for pages containing both languages. Other languages require their Tesseract trained-data packages to be installed in the deployment image.
 - OCR text is labelled by page and extraction method. OCR warnings and processed page numbers are preserved in the record.
 - Optional **Recover table candidates from scanned PDFs (experimental)** uses Tesseract word positions and spacing to infer rows and columns. Candidates preserve page/source provenance, OCR confidence and explicit review warnings. They are not promoted to statistical observations automatically.
 - OCR table reconstruction is heuristic: it does not preserve borders, merged cells, multi-level headers or complex layouts reliably. Verify every cell against the original PDF before analysis or publication.
