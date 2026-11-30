@@ -141,7 +141,16 @@ class Crawler:
             self.logs.append(f"Sitemap discovery found {len(results)} candidate public URLs at {origin}.")
         return results
 
-    def run(self, start_urls: list[str], plan: ExtractionPlan, *, render_javascript: bool = False) -> list[dict]:
+    def run(
+        self,
+        start_urls: list[str],
+        plan: ExtractionPlan,
+        *,
+        render_javascript: bool = False,
+        ocr_scanned_pdfs: bool = False,
+        ocr_max_pages: int = 10,
+        ocr_language: str = "eng",
+    ) -> list[dict]:
         owned_client = self._client is None
         client = self._client or httpx.Client(
             headers={
@@ -257,7 +266,15 @@ class Crawler:
                             url,
                             plan,
                             html_extractor=extract_page,
-                            pdf_extractor=extract_pdf_document,
+                            pdf_extractor=(
+                                lambda body, source: extract_pdf_document(
+                                    body,
+                                    source,
+                                    ocr_scanned=ocr_scanned_pdfs,
+                                    ocr_max_pages=ocr_max_pages,
+                                    ocr_language=ocr_language,
+                                )
+                            ),
                             response_text=response_text,
                         )
                     except UnsupportedDocumentType as exc:
@@ -266,6 +283,13 @@ class Crawler:
                     except Exception as exc:
                         self.logs.append(f"Extraction failed for {url}: {type(exc).__name__}: {exc}")
                         continue
+
+                    for warning in record.get("pdf_ocr_warnings", []):
+                        self.logs.append(f"PDF OCR warning for {url}: {warning}")
+                    if record.get("pdf_ocr_page_count", 0):
+                        self.logs.append(
+                            f"PDF OCR extracted {record['pdf_ocr_page_count']} scanned page(s) from {url}."
+                        )
 
                     relevance_score, matched_terms = score_record_relevance(record, plan.goal_terms)
                     record["relevance_score"] = relevance_score
