@@ -29,7 +29,7 @@ def _csv_record(content: bytes, source_url: str) -> dict[str, Any]:
     text = _decode_text(content)
     sample = text[:8192]
     try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t|")
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
     rows = []
