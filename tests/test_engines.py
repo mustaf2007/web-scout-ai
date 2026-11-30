@@ -98,5 +98,5 @@ def test_generic_xml_is_extracted_without_assuming_it_is_a_feed():
     assert result["xml_root"] == "catalog"
     assert result["element_count"] == 2
     assert result["text"] == "Public data\nPublic data"
-    assert "\\\\n" not in result["text"]
+    assert "\\n" not in result["text"]
     assert result["provenance"]["source_url"] == "https://example.org/catalog.xml"
