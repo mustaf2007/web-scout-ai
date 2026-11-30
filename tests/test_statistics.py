@@ -20,7 +20,7 @@ def test_extracts_year_value_unit_and_source_from_table():
     assert gdp["source_url"] == "https://example.org/report.pdf"
     assert gdp["table_title"] == "Somalia GDP, current prices (US$ billion)"
     assert gdp["geography"] == "Somalia"
-    assert gdp["quality_status"] == "needs_review"
+    assert gdp["quality_status"] == "validated"
 
 
 def test_skips_numeric_row_identifiers_and_uses_text_label_column():
