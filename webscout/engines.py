@@ -163,7 +163,7 @@ def extract_response(
     if mime == "application/pdf" or suffix == ".pdf" or content.startswith(b"%PDF-"):
         record = pdf_extractor(content, source_url)
         method = "pdfplumber"
-    elif mime in {"text/html", "application/xhtml+xml"} or suffix in {".html", ".htm"}:
+    elif mime in {"text/html", "application/xhtml+xml"} or suffix in {".html", ".htm"} or prefix.lower().startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
         html = response_text if response_text is not None else _decode_text(content)
         record = html_extractor(html, source_url, plan.fields, plan.css_selectors)
         method = "beautifulsoup"
@@ -186,8 +186,25 @@ def extract_response(
         record = _pptx_record(content, source_url)
         method = "python-pptx"
     elif mime in {"application/xml", "text/xml"} or suffix in {".xml"} or prefix.startswith(b"<?xml"):
-        record = parse_feed(content, source_url)
-        method = "feedparser-xml"
+        from xml.etree import ElementTree
+
+        root = ElementTree.fromstring(content)
+        root_name = root.tag.rsplit("}", 1)[-1].lower()
+        if root_name in {"rss", "feed"}:
+            record = parse_feed(content, source_url)
+            method = "feedparser-xml"
+        else:
+            values = [" ".join("".join(node.itertext()).split()) for node in root.iter()]
+            values = [value for value in values if value]
+            record = {
+                "source_url": source_url,
+                "document_type": "xml",
+                "title": root_name,
+                "text": "\\n".join(values)[:120000],
+                "xml_root": root_name,
+                "element_count": sum(1 for _ in root.iter()),
+            }
+            method = "elementtree"
     else:
         raise UnsupportedDocumentType(f"Unsupported content type {mime or 'unknown'} ({suffix or 'no extension'})")
 
