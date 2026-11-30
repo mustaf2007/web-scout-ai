@@ -91,3 +91,31 @@ def build_plan(goal: str, model_name: str | None = None) -> tuple[ExtractionPlan
         return ExtractionPlan(goal=goal, fields=fields, goal_terms=terms), (
             f"AI planner unavailable; deterministic keyword matching enabled ({type(exc).__name__})"
         )
+
+
+def score_url_relevance(url: str, terms: list[str]) -> tuple[float, list[str]]:
+    """Score a discovered URL using goal keywords; this is lexical, not semantic."""
+    from urllib.parse import urlsplit
+
+    if not terms:
+        return 0.0, []
+    parsed = urlsplit(url)
+    searchable = (parsed.path + " " + parsed.query).replace("-", " ").replace("_", " ").lower()
+    matched = [
+        term for term in terms
+        if re.search(rf"(?<![a-z0-9]){re.escape(term.lower())}(?![a-z0-9])", searchable)
+    ]
+    return round(100 * len(matched) / len(terms), 1), matched
+
+
+def prioritize_discovered_urls(urls: list[str], terms: list[str], mode: str = "relevant") -> list[str]:
+    """Order permitted same-host candidates and optionally discard irrelevant URL slugs."""
+    unique = list(dict.fromkeys(urls))
+    if mode == "seed_only":
+        return []
+    if mode == "broad" or not terms:
+        return unique
+    ranked = [(score_url_relevance(url, terms), index, url) for index, url in enumerate(unique)]
+    relevant = [item for item in ranked if item[0][0] > 0]
+    relevant.sort(key=lambda item: (-item[0][0], item[1]))
+    return [item[2] for item in relevant]
