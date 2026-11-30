@@ -275,6 +275,7 @@ class Crawler:
                         record["rendering_engine"] = "playwright"
                         record["browser_request_count"] = browser_metadata["request_count"]
                         record["browser_blocked_request_count"] = browser_metadata["blocked_request_count"]
+                        record["browser_response_bytes"] = browser_metadata["response_bytes"]
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
