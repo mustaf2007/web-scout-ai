@@ -91,7 +91,9 @@ def test_scanned_pdf_page_uses_optional_ocr_and_preserves_page_method(monkeypatc
         sys.modules,
         "pytesseract",
         types.SimpleNamespace(
-            image_to_string=lambda image, lang, timeout: "Somalia GDP report 2025"
+            image_to_string=lambda image, lang, timeout: (
+                "تقرير الصومال 2025" if lang == "ara" else "Somalia GDP report 2025"
+            )
         ),
     )
     monkeypatch.setitem(
@@ -107,13 +109,13 @@ def test_scanned_pdf_page_uses_optional_ocr_and_preserves_page_method(monkeypatc
         "https://example.org/scanned.pdf",
         ocr_scanned=True,
         ocr_max_pages=1,
-        ocr_language="eng",
+        ocr_language="ara",
     )
 
     assert result["pdf_ocr_pages"] == [1]
     assert result["pdf_ocr_page_count"] == 1
     assert result["pdf_ocr_status"] == "completed"
-    assert "Somalia GDP report 2025" in result["text"]
+    assert "تقرير الصومال 2025" in result["text"]
     assert result["pdf_page_extraction"][0]["extraction_method"] == "tesseract_ocr"
 
 

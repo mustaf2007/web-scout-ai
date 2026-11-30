@@ -92,3 +92,10 @@ def test_real_tesseract_recovers_review_only_table_candidate_from_scanned_pdf():
     assert candidates[0]["row_count"] >= 3
     assert result["statistical_observations"] == []
     assert result["pdf_tables"] == []
+
+
+def test_tesseract_arabic_language_data_is_installed():
+    import pytesseract
+
+    languages = pytesseract.get_languages(config="")
+    assert "ara" in languages
