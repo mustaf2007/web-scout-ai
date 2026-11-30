@@ -58,10 +58,12 @@ with st.sidebar:
         "OCR language code",
         value="eng",
         disabled=not ocr_scanned_pdfs,
-        help="Use installed Tesseract language codes, for example eng or ara. Multiple languages can be joined with '+'.",
+        help="Use installed Tesseract language codes: eng (English), ara (Arabic), or eng+ara for mixed documents.",
     )
     if not ocr_dependencies_available:
         st.caption("OCR engine unavailable: PyMuPDF, pytesseract, Pillow and the Tesseract executable are required.")
+    elif ocr_scanned_pdfs:
+        st.caption("Installed OCR languages include English (eng) and Arabic (ara). Use eng+ara for mixed-language pages.")
     ocr_extract_tables = st.checkbox(
         "Recover table candidates from scanned PDFs (experimental)",
         value=False,
