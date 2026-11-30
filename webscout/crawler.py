@@ -211,11 +211,11 @@ class Crawler:
 
                     host = urlsplit(url).hostname or ""
                     origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
-                    if host not in discovered_hosts and not is_pdf:
+                    if depth < self.config.max_depth and host not in discovered_hosts and not is_pdf:
                         discovered_hosts.add(host)
                         for sitemap_url in self._sitemap_page_urls(origin, host_allowlist):
                             if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
-                                queue.append((sitemap_url, min(depth + 1, self.config.max_depth)))
+                                queue.append((sitemap_url, depth + 1))
                     if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and not is_pdf:
                         feed_urls = discover_feed_urls(response.text, url) if "html" in content_type else []
                         for link in discover_links(response.text, url) + feed_urls:
