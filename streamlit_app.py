@@ -59,6 +59,12 @@ with st.sidebar:
         disabled=not ocr_runtime_available,
         help="OCR runs only on pages without extractable text. It is limited to five pages per PDF by default.",
     )
+    ocr_images = st.checkbox(
+        "OCR public PNG, JPEG and TIFF images (experimental)",
+        value=False,
+        disabled=not ocr_runtime_available,
+        help="OCR is opt-in, limited to five image frames and 20 million pixels per frame.",
+    )
     default_ocr_languages = (
         ["eng"] if "eng" in available_ocr_languages
         else available_ocr_languages[:1]
@@ -67,7 +73,7 @@ with st.sidebar:
         "OCR languages",
         options=available_ocr_languages,
         default=default_ocr_languages,
-        disabled=not ocr_scanned_pdfs,
+        disabled=not (ocr_scanned_pdfs or ocr_images),
         help="Select one or more installed Tesseract languages. Select both eng and ara for mixed English-Arabic pages.",
     )
     ocr_language = "+".join(selected_ocr_languages)
@@ -75,7 +81,7 @@ with st.sidebar:
         st.caption("OCR engine unavailable: PyMuPDF, pytesseract, Pillow and the Tesseract executable are required.")
     elif not available_ocr_languages:
         st.warning("Tesseract is installed, but no recognition language data could be detected. Install trained-data packages to enable OCR.")
-    elif ocr_scanned_pdfs:
+    elif ocr_scanned_pdfs or ocr_images:
         st.caption(
             "Detected installed OCR languages: "
             + ", ".join(available_ocr_languages)
@@ -96,7 +102,7 @@ with st.expander("Advanced HTML page extraction fields"):
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
-    if ocr_scanned_pdfs and not ocr_language:
+    if (ocr_scanned_pdfs or ocr_images) and not ocr_language:
         st.error("Select at least one installed OCR language.")
     elif not urls:
         st.error("Enter at least one URL.")
@@ -127,6 +133,8 @@ if st.button("Start collection", type="primary", use_container_width=True):
                     ocr_max_pages=5,
                     ocr_language=ocr_language,
                     ocr_extract_tables=ocr_extract_tables,
+                    ocr_images=ocr_images,
+                    ocr_image_max_pages=5,
                 )
             st.session_state["records"] = records
             st.session_state["logs"] = crawler.logs
@@ -141,6 +149,7 @@ if records:
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
+    image_records = [record for record in records if record.get("document_type") == "image"]
     ocr_table_candidates = [
         table for record in pdf_records
         for table in record.get("pdf_ocr_table_candidates", [])
@@ -161,12 +170,13 @@ if records:
     c6.metric("Candidate observations", len(observations))
     if ocr_table_candidates:
         st.caption(f"Scanned-PDF OCR table candidates requiring review: {len(ocr_table_candidates)}")
-    f1, f2, f3, f4, f5 = st.columns(5)
+    f1, f2, f3, f4, f5, f6 = st.columns(6)
     f1.metric("CSV datasets", len(csv_records))
     f2.metric("Excel workbooks", len(spreadsheet_records))
     f3.metric("Word documents", len(word_records))
     f4.metric("Presentations", len(presentation_records))
     f5.metric("XML documents", len(xml_records))
+    f6.metric("Images", len(image_records))
     statuses = pd.Series([item.get("quality_status", "incomplete") for item in observations]).value_counts().to_dict()
     q1, q2, q3 = st.columns(3)
     q1.metric("Validated", statuses.get("validated", 0))
@@ -184,7 +194,7 @@ if records:
         st.warning("Some resources returned HTTP 406. Use a documented public format, official download or API where available.")
     if any("Rate Limited" in entry or "HTTP 429" in entry for entry in logs):
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
-    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs"])
+    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs", "Images & OCR"])
     with tabs[0]:
         df = pd.DataFrame(records)
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -337,3 +347,30 @@ elif "records" in st.session_state:
 
 st.divider()
 st.caption("WebScout AI · Public-web collection only · Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.")
+
+if records:
+    with tabs[9]:
+        if image_records:
+            for index, record in enumerate(image_records, start=1):
+                with st.expander(f"Image {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
+                    st.caption(
+                        f"Source: {record.get('source_url')} · Format: {record.get('image_format')} · "
+                        f"Dimensions: {record.get('image_width')} × {record.get('image_height')} · "
+                        f"Frames: {record.get('image_frame_count')}"
+                    )
+                    st.caption(
+                        f"OCR: {record.get('image_ocr_status')} · "
+                        f"Frames recognized: {', '.join(map(str, record.get('image_ocr_pages', []))) or 'None'}"
+                    )
+                    for warning in record.get("image_ocr_warnings", []):
+                        st.warning(warning)
+                    st.text(record.get("text", "") or "No OCR text was extracted. Enable image OCR and select installed languages to recognize text.")
+                    st.download_button(
+                        "Download image extraction JSON",
+                        json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"),
+                        f"webscout_image_{index}.json",
+                        "application/json",
+                        key=f"image_ocr_download_{index}",
+                    )
+        else:
+            st.info("No supported PNG, JPEG or TIFF images were collected in this run.")
