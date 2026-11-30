@@ -11,13 +11,14 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
     description_tag = soup.find("meta", attrs={"name": "description"})
     description = description_tag.get("content", "").strip() if description_tag else ""
+    page_headings = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
     result: dict = {"source_url": url, "document_type": "html"}
     if "title" in fields:
         result["title"] = title
     if "description" in fields:
         result["description"] = description
     if "headings" in fields:
-        result["headings"] = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
+        result["headings"] = page_headings
     if "text" in fields:
         result["text"] = " ".join(soup.get_text(" ", strip=True).split())[:30_000]
     if "links" in fields:
@@ -39,7 +40,10 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
         result["tables"] = raw_tables
         result["table_titles"] = table_titles
     result["statistical_observations"] = extract_statistical_observations(
-        raw_tables, url, table_titles=table_titles
+        raw_tables,
+        url,
+        table_titles=table_titles,
+        source_title=title or (page_headings[0] if page_headings else ""),
     )
     if "canonical" in fields:
         canonical = soup.find("link", rel="canonical")

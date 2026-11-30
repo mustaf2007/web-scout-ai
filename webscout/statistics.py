@@ -43,7 +43,7 @@ def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
 
 def _series_type(context: str) -> str:
     value = context.casefold()
-    if "%" in value or "growth rate" in value or "percentage" in value or "share of" in value:
+    if any(term in value for term in ("growth rate", "growth", "percentage", "share", "shares", "%")):
         return "percentage_or_growth"
     if "constant price" in value or "volume" in value or "real " in value:
         return "constant_price_or_volume"
@@ -54,17 +54,24 @@ def _series_type(context: str) -> str:
     return "unspecified"
 
 
+def _contextual_percentage(title: str, context: str) -> bool:
+    combined = f"{title} {context}".casefold()
+    return any(term in combined for term in ("gdp shares", "share of gdp", "gdp growth rate", "growth rate"))
+
+
 def extract_statistical_observations(
     tables: list[list[list[Any]]],
     source_url: str,
     source_page: int | None = None,
     table_titles: list[str] | None = None,
     table_indices: list[int] | None = None,
+    source_title: str = "",
 ) -> list[dict[str, Any]]:
-    """Extract year/value observations only when a table exposes explicit year headers.
+    """Extract year/value observations while preserving ambiguous source structure.
 
-    Row labels are selected independently from numeric row identifiers. The original
-    table evidence and structural metadata are retained; ambiguous units are not guessed.
+    Duplicate year headers are not collapsed blindly: for each row, a duplicated year
+    is assigned only when exactly one of its columns contains a value. If multiple
+    duplicate columns contain values, that year is omitted for that row and flagged.
     """
     observations: list[dict[str, Any]] = []
     seen: set[tuple] = set()
@@ -74,27 +81,39 @@ def extract_statistical_observations(
         if len(rows) < 2:
             continue
         title = _clean(table_titles[table_index]) if table_titles and table_index < len(table_titles) else ""
-        year_header_index = None
-        year_columns: dict[int, int] = {}
-        for row_index, row in enumerate(rows[:6]):
-            found = {
-                col_index: int(match.group(0))
+        year_header_index: int | None = None
+        year_columns: list[tuple[int, int]] = []
+        for row_index, row in enumerate(rows[:8]):
+            found = [
+                (col_index, int(match.group(0)))
                 for col_index, cell in enumerate(row)
-                if (match := _YEAR_RE.search(cell))
-            }
-            header_marker = any(cell.casefold() in {"indicator", "description", "item", "year", "years", "variable"} for cell in row)
+                if (match := _YEAR_RE.fullmatch(cell))
+            ]
+            header_marker = any(
+                cell.casefold() in {"indicator", "description", "item", "year", "years", "variable", "expenditure items"}
+                for cell in row
+            )
             if len(found) >= 2 or (len(found) == 1 and header_marker):
                 year_header_index, year_columns = row_index, found
                 break
         if year_header_index is None:
             continue
+
         header_parts = rows[: year_header_index + 1]
-        headers = []
+        headers: list[str] = []
         for col_index in range(max(map(len, header_parts), default=0)):
-            parts = [_clean(r[col_index]) for r in header_parts if col_index < len(r) and _clean(r[col_index])]
+            parts = [
+                _clean(r[col_index])
+                for r in header_parts
+                if col_index < len(r) and _clean(r[col_index])
+            ]
             headers.append(" / ".join(dict.fromkeys(parts)))
-        header_context = " ".join([title, *headers])
-        for row in rows[year_header_index + 1 :]:
+
+        columns_by_year: dict[int, list[int]] = {}
+        for col_index, year in year_columns:
+            columns_by_year.setdefault(year, []).append(col_index)
+
+        for row in rows[year_header_index + 1:]:
             if not row:
                 continue
             label_index = next(
@@ -107,41 +126,90 @@ def extract_statistical_observations(
             if label_index is None:
                 continue
             label = row[label_index]
-            if label.casefold() in {"indicator", "description", "item", "year", "years"}:
+            if label.casefold() in {"indicator", "description", "item", "year", "years", "expenditure items"}:
                 continue
-            row_context = " ".join([title, label, *headers])
-            for col_index, year in year_columns.items():
-                if col_index >= len(row) or not row[col_index]:
+
+            context = " ".join([source_title, title, label, *headers])
+            detected_series = _series_type(f"{title} {context}")
+            for year, candidate_columns in columns_by_year.items():
+                populated = [
+                    col for col in candidate_columns
+                    if col < len(row) and _clean(row[col])
+                ]
+                duplicate_header = len(candidate_columns) > 1
+                mapping_warning: list[str] = []
+                if not populated:
                     continue
-                value, detected_unit = _number(row[col_index], row_context)
+                if len(populated) > 1:
+                    # Do not guess which duplicate year column is authoritative.
+                    continue
+                value_column = populated[0]
+                if duplicate_header:
+                    mapping_warning.append(
+                        f"Duplicate year header {year}; selected the sole non-empty data column"
+                    )
+
+                value, detected_unit = _number(row[value_column], context)
                 if value is None:
                     continue
-                unit_context = " ".join([title, *headers, label])
-                _, contextual_unit = _number(row[col_index], unit_context)
-                unit = detected_unit or contextual_unit
+
+                unit = detected_unit
+                unit_source = "explicit" if detected_unit else "unknown"
+                if not unit and _contextual_percentage(title, context):
+                    unit = "%"
+                    unit_source = "table_context"
+                series_type = (
+                    "percentage_or_growth"
+                    if unit == "%" and unit_source == "table_context"
+                    else detected_series
+                )
+                geography_match = re.search(
+                    r"\b(Somalia)\b",
+                    f"{source_title} {title} {context}",
+                    re.I,
+                )
+                geography = geography_match.group(1) if geography_match else None
+                warnings = list(mapping_warning)
+                if not unit:
+                    warnings.append("Measurement unit is not stated in the captured table or page context")
+                elif unit_source == "table_context":
+                    warnings.append("Percentage unit interpreted from table title; verify against publication notes")
+                if not title:
+                    warnings.append("Table title not captured")
+                if not geography:
+                    warnings.append("Geographic coverage not explicit in captured page or table context")
+
                 evidence = " | ".join(row)
                 key = (label.casefold(), year, value, unit, source_url, source_page, table_index)
                 if key in seen:
                     continue
                 seen.add(key)
-                geography_match = re.search(r"\b(Somalia)\b", f"{title} {header_context}", re.I)
-                context = f"{title} {label} {header_context}"
+                core_complete = bool(label and year and source_url)
+                quality_status = (
+                    "incomplete" if not core_complete
+                    else "needs_review" if warnings or unit_source != "explicit"
+                    else "validated"
+                )
                 observations.append({
                     "indicator": label,
                     "year": year,
                     "value": value,
                     "unit": unit,
-                    "series_type": _series_type(f"{context} {unit or ''}"),
-                    "geography": geography_match.group(1) if geography_match else None,
+                    "unit_source": unit_source,
+                    "series_type": series_type,
+                    "geography": geography,
+                    "source_title": _clean(source_title) or None,
                     "source_url": source_url,
                     "source_page": source_page,
+                    "source_page_type": "pdf_page" if source_page is not None else "html_page",
                     "table_index": table_indices[table_index] if table_indices and table_index < len(table_indices) else table_index,
                     "table_title": title or None,
                     "table_headers": headers,
+                    "year_header_mapping": {str(y): cols for y, cols in columns_by_year.items()},
                     "original_row": row,
-                    "unit_context": unit_context[:500],
+                    "unit_context": context[:800],
                     "evidence": evidence[:1200],
-                    "quality_status": "needs_review" if unit and title else "incomplete",
-                    "quality_warnings": [] if unit and title else (["Unit not explicit in the table context"] if not unit else []) + (["Table title not captured"] if not title else []),
+                    "quality_status": quality_status,
+                    "quality_warnings": warnings,
                 })
     return observations
