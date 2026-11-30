@@ -86,6 +86,14 @@ class Crawler:
                             continue
                         response = client.get(safe_target, timeout=self.config.timeout_seconds, follow_redirects=False)
                         url = safe_target
+                    if response.status_code == 403:
+                        self.logs.append(
+                            f"Access denied (HTTP 403): {url}. The target website refused "
+                            "WebScout's request. This is a site-side restriction; WebScout "
+                            "will not attempt to bypass it. Try an official public API, "
+                            "a publicly accessible page, or another source."
+                        )
+                        continue
                     response.raise_for_status()
                     content_type = response.headers.get("content-type", "").lower()
                     if "html" not in content_type:
