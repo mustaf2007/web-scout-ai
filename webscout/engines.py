@@ -110,7 +110,7 @@ def _pptx_record(content: bytes, source_url: str) -> dict[str, Any]:
 
     presentation = Presentation(BytesIO(content))
     slides = []
-    for slide_number, slide in enumerate(presentation.slides[:500], start=1):
+    for slide_number, slide in enumerate(list(presentation.slides)[:500], start=1):
         elements = []
         for shape in slide.shapes:
             if getattr(shape, "has_text_frame", False) and shape.text.strip():
