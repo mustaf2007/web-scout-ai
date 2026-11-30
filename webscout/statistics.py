@@ -3,18 +3,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_YEAR_RE = re.compile(r"(?<!\\d)(?:19|20)\\d{2}(?!\\d)")
-_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)?(?:\\.\\d+)?%?")
+_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?%?")
 
 
 def _clean(value: Any) -> str:
-    return " ".join(str(value or "").replace("\\n", " ").split())
+    return " ".join(str(value or "").replace("\n", " ").split())
 
 
-def _number(value: str) -> tuple[float | None, str | None]:
+def _number(value: str, context: str = "") -> tuple[float | None, str | None]:
     raw = _clean(value)
     match = _NUMBER_RE.search(raw)
-    if not match or not re.search(r"\\d", match.group(0)):
+    if not match or not re.search(r"\d", match.group(0)):
         return None, None
     token = match.group(0).replace(",", "")
     is_percent = token.endswith("%")
@@ -24,8 +24,9 @@ def _number(value: str) -> tuple[float | None, str | None]:
     except ValueError:
         return None, None
     unit = "%" if is_percent else None
-    currency = re.search(r"(US\\$|USD|\\$|SOS|EUR|€)", raw, re.I)
-    scale = re.search(r"\\b(billion|million|thousand|bn|mn|000s)\\b", raw, re.I)
+    combined = f"{context} {raw}"
+    currency = re.search(r"(US\$|USD|\$|SOS|EUR|€)", combined, re.I)
+    scale = re.search(r"\b(billion|million|thousand|bn|mn|000s)\b", combined, re.I)
     if currency:
         unit = currency.group(1).upper()
     if scale:
@@ -65,7 +66,7 @@ def extract_statistical_observations(
             for index, cell in enumerate(row):
                 if index == 0 or not cell:
                     continue
-                value, unit = _number(cell)
+                value, unit = _number(cell, label)
                 if value is None:
                     continue
                 year = year_columns.get(index)
