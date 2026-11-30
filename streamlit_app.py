@@ -30,7 +30,7 @@ with st.sidebar:
     obey_robots = st.checkbox("Respect robots.txt", value=True, disabled=True)
     st.caption("robots.txt checks are always enabled in this release.")
     st.caption("Public HTTP(S) pages and supported public documents only. Private/local addresses are blocked.")
-    st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned PDFs are not OCR-processed yet.")
+    st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned-PDF OCR is available as an optional experimental mode.")
     browser_available = importlib.util.find_spec("playwright") is not None
     render_javascript = st.checkbox(
         "Render JavaScript pages (experimental)",
