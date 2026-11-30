@@ -15,22 +15,23 @@ def _ocr_scanned_pages(
     language: str,
     dpi: int,
     max_pixels_per_page: int = 20_000_000,
-) -> tuple[list[dict[str, Any]], list[int], list[str]]:
+) -> tuple[list[dict[str, Any]], list[int], list[int], list[str]]:
     """OCR only pages without an extractable text layer, with strict resource bounds."""
     warnings: list[str] = []
     ocr_pages: list[int] = []
+    attempted_pages: list[int] = []
     if not any(not item["text"].strip() for item in pages):
-        return pages, ocr_pages, warnings
+        return pages, ocr_pages, attempted_pages, warnings
     if not shutil.which("tesseract"):
         warnings.append("OCR was requested but the Tesseract executable is unavailable.")
-        return pages, ocr_pages, warnings
+        return pages, ocr_pages, attempted_pages, warnings
     try:
         import fitz
         import pytesseract
         from PIL import Image
     except ImportError as exc:
         warnings.append(f"OCR dependencies are unavailable: {type(exc).__name__}: {exc}")
-        return pages, ocr_pages, warnings
+        return pages, ocr_pages, attempted_pages, warnings
 
     try:
         with fitz.open(stream=content, filetype="pdf") as document:
@@ -51,6 +52,8 @@ def _ocr_scanned_pages(
                     )
                     continue
                 image = Image.open(BytesIO(pixmap.tobytes("png")))
+                processed += 1
+                attempted_pages.append(page_index + 1)
                 try:
                     extracted = pytesseract.image_to_string(
                         image,
@@ -62,12 +65,11 @@ def _ocr_scanned_pages(
                         f"OCR failed on page {page_index + 1}: {type(exc).__name__}: {exc}"
                     )
                     continue
-                processed += 1
                 if extracted:
                     item["text"] = extracted[:12000]
                     item["extraction_method"] = "tesseract_ocr"
                     ocr_pages.append(page_index + 1)
-        return pages, ocr_pages, warnings
+        return pages, ocr_pages, attempted_pages, warnings
     except Exception as exc:
         warnings.append(f"PDF OCR could not process this document: {type(exc).__name__}: {exc}")
         return pages, ocr_pages, warnings
@@ -119,9 +121,10 @@ def extract_pdf_document(
                     pdf_tables.append({"page": page_number, "table_index": table_index, "title": "", "rows": rows})
 
     ocr_pages: list[int] = []
+    ocr_attempted_pages: list[int] = []
     ocr_warnings: list[str] = []
     if ocr_scanned:
-        page_text, ocr_pages, ocr_warnings = _ocr_scanned_pages(
+        page_text, ocr_pages, ocr_attempted_pages, ocr_warnings = _ocr_scanned_pages(
             content,
             page_text,
             max_pages=max(0, min(int(ocr_max_pages), 20)),
@@ -157,8 +160,9 @@ def extract_pdf_document(
         "statistical_observations": observations[:5000],
         "pdf_pages_with_text": sum(bool(item["text"].strip()) for item in page_text),
         "pdf_ocr_pages": ocr_pages,
+        "pdf_ocr_attempted_pages": ocr_attempted_pages,
         "pdf_ocr_page_count": len(ocr_pages),
-        "pdf_ocr_status": "completed" if ocr_pages else ("warnings" if ocr_warnings else ("no_scanned_pages" if ocr_scanned else "disabled")),
+        "pdf_ocr_status": "completed" if ocr_pages else ("warnings" if ocr_warnings else ("no_text_recognized" if ocr_attempted_pages else ("no_scanned_pages" if ocr_scanned else "disabled"))),
         "pdf_ocr_warnings": ocr_warnings,
         "pdf_page_extraction": page_text,
     }
