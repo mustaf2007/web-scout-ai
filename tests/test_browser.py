@@ -1,9 +1,11 @@
 import pytest
 
 from webscout.browser import browser_request_block_reason
+from webscout.safety import validate_public_url
 
 
-def test_allows_public_same_host_html_request():
+def test_allows_public_same_host_html_request(monkeypatch):
+    monkeypatch.setattr("webscout.browser.validate_public_url", lambda value: validate_public_url(value, resolve_dns=False))
     assert browser_request_block_reason(
         "https://example.org/app.js",
         "script",
@@ -24,8 +26,9 @@ def test_allows_public_same_host_html_request():
     ],
 )
 def test_blocks_unsafe_or_unbounded_browser_requests(
-    url, resource_type, allowed_hosts, request_count, expected
+    url, resource_type, allowed_hosts, request_count, expected, monkeypatch
 ):
+    monkeypatch.setattr("webscout.browser.validate_public_url", lambda value: validate_public_url(value, resolve_dns=False))
     reason = browser_request_block_reason(
         url,
         resource_type,
@@ -37,7 +40,8 @@ def test_blocks_unsafe_or_unbounded_browser_requests(
     assert expected.lower() in reason.lower()
 
 
-def test_browser_request_limit_is_inclusive():
+def test_browser_request_limit_is_inclusive(monkeypatch):
+    monkeypatch.setattr("webscout.browser.validate_public_url", lambda value: validate_public_url(value, resolve_dns=False))
     assert browser_request_block_reason(
         "https://example.org/app.js",
         "script",
