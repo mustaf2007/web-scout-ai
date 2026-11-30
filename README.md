@@ -18,6 +18,7 @@ It is designed to maximize coverage of publicly accessible resources—not to by
 ### Extraction engines
 - HTML: titles, descriptions, headings, text, links, metadata, canonical URLs and tables. Optional browser mode extracts the rendered DOM when scripts populate the page.
 - PDF: text, tables, page-level provenance and candidate statistical observations when text is extractable. Optional Tesseract OCR can recover text from image-only pages and infer review-only table candidates from OCR word positions.
+- Raster images: PNG, JPEG and TIFF metadata. Optional Tesseract OCR for image text, including multi-frame TIFFs with bounded frame counts.
 - CSV: delimited rows and columns.
 - Excel XLSX: worksheet names and cell values.
 - Word DOCX: paragraphs and tables.
@@ -39,7 +40,7 @@ Streamlit UI
   -> bounded public-resource crawler
   -> URL safety + robots policy + access diagnostics
   -> optional Playwright renderer (HTML only; opt-in)
-  -> optional scanned-PDF OCR (opt-in, bounded)
+  -> optional scanned-PDF and raster-image OCR (opt-in, bounded)
   -> extraction router
        -> HTML / PDF / CSV / XLSX / DOCX / PPTX
        -> JSON / RSS / Atom / XML
@@ -84,11 +85,20 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Optional **Recover table candidates from scanned PDFs (experimental)** uses Tesseract word positions and spacing to infer rows and columns. Candidates preserve page/source provenance, OCR confidence and explicit review warnings. They are not promoted to statistical observations automatically.
 - OCR table reconstruction is heuristic: it does not preserve borders, merged cells, multi-level headers or complex layouts reliably. Verify every cell against the original PDF before analysis or publication.
 
+## Optional raster-image OCR
+
+- Direct public PNG, JPEG and TIFF URLs are supported as image documents. Image OCR is opt-in through **OCR public PNG, JPEG and TIFF images (experimental)**.
+- Image OCR shares the runtime-detected Tesseract language selector with PDF OCR. Select `ara` for Arabic or both `eng` and `ara` for mixed English-Arabic text.
+- Single-frame PNG/JPEG images and multi-frame TIFF images are supported. TIFF processing is limited to the first five frames.
+- OCR is limited to 20 million pixels per frame and a 30-second Tesseract timeout per frame. The crawler's response-size limit also applies.
+- Image dimensions, format, frame count, source URL, extraction method, processed frames and OCR warnings are retained. OCR output remains review-required.
+- SVG, animated GIF, WebP, BMP and other image formats are not supported by this image OCR engine.
+
 ## Known limitations
 
 - Browser rendering is experimental and does not guarantee compatibility with every JavaScript framework or site.
 - OCR output can contain recognition errors and is not a substitute for human verification.
-- Legacy XLS files, ODT/ODS/ODP, images, audio and video are not yet supported by the current extraction engines.
+- Legacy XLS files, ODT/ODS/ODP, SVG and other unsupported raster formats, audio and video are not yet supported by the current extraction engines.
 - API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented.
 - Search-engine discovery, scheduled jobs, persistent job queues, database-backed history, user accounts and multi-tenancy are not yet implemented.
 - PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
