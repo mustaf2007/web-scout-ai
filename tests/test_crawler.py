@@ -128,3 +128,63 @@ def test_crawler_reports_http_406_without_retrying_or_bypassing(monkeypatch):
     records = crawler.run(["https://example.com/report.pdf"], ExtractionPlan())
     assert records == []
     assert any("HTTP 406 Not Acceptable" in entry and "will not retry with evasion" in entry for entry in crawler.logs)
+
+
+def test_rss_resource_advertised_as_sitemap_is_handled_as_feed(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    class HtmlResponse:
+        status_code = 200
+        headers = {"content-type": "text/html"}
+        content = b"<html><head><title>GDP</title></head><body>GDP data</body></html>"
+        text = content.decode()
+        is_redirect = False
+        def raise_for_status(self): pass
+
+    class FeedResponse:
+        status_code = 200
+        headers = {"content-type": "application/rss+xml"}
+        content = b"<rss version='2.0'><channel><title>Updates</title><item><title>GDP data</title><link>https://example.com/gdp-report</link></item></channel></rss>"
+        text = content.decode()
+        is_redirect = False
+        def raise_for_status(self): pass
+
+    class Client:
+        def get(self, url, **kwargs):
+            if url.endswith("robots.txt"):
+                class Robots:
+                    status_code = 200
+                    text = "Sitemap: https://example.com/sitemap.rss"
+                return Robots()
+            if url.endswith("sitemap.rss"):
+                return FeedResponse()
+            return HtmlResponse()
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    crawler = Crawler(CrawlConfig(max_pages=2, max_depth=1, discovery_mode="broad"), client=Client(), sleep=lambda _: None)
+    records = crawler.run(["https://example.com/"], ExtractionPlan(goal_terms=["gdp"]))
+    assert any("Recognized RSS/Atom feed advertised as a sitemap" in log for log in crawler.logs)
+    assert any(record.get("source_url") == "https://example.com/gdp-report" for record in records)
+
+
+def test_seed_only_mode_does_not_expand_sitemaps_or_links(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    class LinkedResponse(FakeResponse):
+        content = b'<html><head><title>GDP</title></head><body><a href="/gdp-report">GDP report</a><a href="/cpi-report">CPI</a></body></html>'
+        text = content.decode()
+
+    class Client:
+        def get(self, url, **kwargs):
+            if url.endswith("robots.txt"):
+                class Robots:
+                    status_code = 404
+                    text = ""
+                return Robots()
+            return LinkedResponse()
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value if value.endswith("/") else value + "/")
+    crawler = Crawler(CrawlConfig(max_pages=10, max_depth=3, discovery_mode="seed_only"), client=Client(), sleep=lambda _: None)
+    records = crawler.run(["https://example.com/"], ExtractionPlan(goal_terms=["gdp"]))
+    assert len(records) == 1
+    assert records[0]["source_url"] == "https://example.com/"

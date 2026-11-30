@@ -15,7 +15,8 @@ The Streamlit workspace includes a responsive visual system with four selectable
 - Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, response-size limits and per-page delays.
 - Optional Playwright/Chromium rendering for JavaScript-dependent HTML pages. It is opt-in; static HTTP extraction remains the default.
 - robots.txt policy checks. If robots.txt returns 401/403/429 or cannot be retrieved due to a server/network failure, the host is paused because permission cannot be verified. A missing robots.txt (404/410) is treated as no published robots rules.
-- Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal.
+- Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal. RSS/Atom feeds mistakenly listed as sitemap resources are recognized and their entry links are treated as feed discovery candidates.
+- Three discovery scopes: **Starting URLs only**, **Relevant pages only** (default; lexical URL-path matching against research keywords), and **All same-host pages**. Relevant mode is a URL-keyword heuristic, not semantic ranking; pages with generic URLs may be omitted.
 - RSS 2.0 and Atom feed discovery from advertised alternate links.
 - Collection of user-supplied or publicly linked JSON endpoints without assuming undocumented schemas.
 - Explicit HTTP 401/403/406/429 diagnostics. No access-control evasion or retry with evasion techniques.
@@ -34,8 +35,10 @@ The Streamlit workspace includes a responsive visual system with four selectable
 
 ### Research and data outputs
 - Conservative statistical observation extraction from HTML/PDF tables, retaining indicator, year when identifiable, value, detectable unit, source URL, page number where applicable and original row evidence.
-- Relevance scoring against the user's research goal.
+- Relevance scoring against the user's research goal. URL discovery uses a separate lexical keyword heuristic to prioritize matching same-host pages.
 - CSV and JSON exports for collected records and statistical observations.
+- A deterministic evidence-status brief with explicit word-count validation (100-word executive summary, 25 words per key finding, 30-word source description and 200-word total narrative limit). This is not AI-generated interpretation or a substitute for substantive analysis.
+- A session-only observation review workspace with reviewer decisions and notes. Manual approval is exported separately and does not overwrite machine-generated quality status, warnings or source evidence.
 - Optional CSS selectors and optional Hugging Face-assisted extraction planning. Deterministic extraction works without AI credentials.
 
 ## Architecture
@@ -125,3 +128,14 @@ python -m pytest -q
 ```
 
 Tests use mocked HTTP responses and parser fixtures; they do not establish successful access to every external website or document.
+
+
+## Research quality workflow
+
+1. Choose **Starting URLs only** for a single-page test, **Relevant pages only** for bounded keyword-prioritized discovery, or **All same-host pages** when broad collection is intentional.
+2. Inspect the original row, year-header mapping, unit context, source URL and quality warnings for every statistical observation.
+3. Use the **Review decision** and **Reviewer note** fields to record session-only decisions. These decisions are not persisted to a database and do not change the extractor's original quality classification.
+4. Export all candidates for audit, reviewed observations for review records, or manually approved observations as a separate dataset. Approval does not remove source warnings.
+5. Generate the deterministic evidence-status brief. It reports collection and quality counts only; it does not infer GDP performance, produce policy recommendations or execute arbitrary narrative instructions from the research objective.
+
+Word counts are validated programmatically against the configured narrative limits. Numerical observation tables are separate from the narrative brief and are not included in its word count. The application does not silently truncate text to force compliance.

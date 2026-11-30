@@ -10,6 +10,7 @@ class CrawlConfig(BaseModel):
     max_response_bytes: int = Field(default=2_000_000, ge=10_000, le=5_000_000)
     obey_robots: bool = True
     same_host_only: bool = True
+    discovery_mode: str = Field(default="relevant", pattern="^(seed_only|relevant|broad)$")
 
 
 class ExtractionPlan(BaseModel):
