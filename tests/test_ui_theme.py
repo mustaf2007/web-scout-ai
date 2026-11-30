@@ -4,7 +4,7 @@ from webscout.ui_theme import THEMES, THEME_NAMES, build_theme_css
 def test_all_themes_have_complete_design_tokens():
     required = {
         "background", "surface", "surface_alt", "text", "muted", "border",
-        "accent", "accent_hover", "accent_soft", "hero_start", "hero_end", "shadow",
+        "accent", "accent_hover", "accent_soft", "accent_text", "hero_start", "hero_end", "shadow",
     }
     assert set(THEMES) == set(THEME_NAMES)
     for palette in THEMES.values():
