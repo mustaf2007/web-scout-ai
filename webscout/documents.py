@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shutil
 from io import BytesIO
 from typing import Any
@@ -22,6 +23,9 @@ def _ocr_scanned_pages(
     attempted_pages: list[int] = []
     if not any(not item["text"].strip() for item in pages):
         return pages, ocr_pages, attempted_pages, warnings
+    if not re.fullmatch(r"[A-Za-z0-9_+]{1,32}", language):
+        warnings.append("OCR language code is invalid; use installed Tesseract language codes only.")
+        return pages, ocr_pages, attempted_pages, warnings
     if not shutil.which("tesseract"):
         warnings.append("OCR was requested but the Tesseract executable is unavailable.")
         return pages, ocr_pages, attempted_pages, warnings
@@ -42,6 +46,13 @@ def _ocr_scanned_pages(
                 processed += 1
                 page = document.load_page(page_index)
                 scale = dpi / 72.0
+                page_rect = page.rect
+                estimated_pixels = int(page_rect.width * scale) * int(page_rect.height * scale)
+                if estimated_pixels > max_pixels_per_page:
+                    warnings.append(
+                        f"OCR skipped page {page_index + 1}: estimated render exceeds the pixel limit."
+                    )
+                    continue
                 pixmap = page.get_pixmap(
                     matrix=fitz.Matrix(scale, scale),
                     alpha=False,
@@ -120,6 +131,7 @@ def extract_pdf_document(
                 if any(any(cell for cell in row) for row in rows):
                     pdf_tables.append({"page": page_number, "table_index": table_index, "title": "", "rows": rows})
 
+    native_text_page_count = sum(bool(item["text"].strip()) for item in page_text)
     ocr_pages: list[int] = []
     ocr_attempted_pages: list[int] = []
     ocr_warnings: list[str] = []
@@ -158,7 +170,8 @@ def extract_pdf_document(
         "pages_processed": len(pages),
         "pdf_tables": pdf_tables[:200],
         "statistical_observations": observations[:5000],
-        "pdf_pages_with_text": sum(bool(item["text"].strip()) for item in page_text),
+        "pdf_pages_with_text": native_text_page_count,
+        "pdf_pages_with_content": sum(bool(item["text"].strip()) for item in page_text),
         "pdf_ocr_pages": ocr_pages,
         "pdf_ocr_attempted_pages": ocr_attempted_pages,
         "pdf_ocr_page_count": len(ocr_pages),
