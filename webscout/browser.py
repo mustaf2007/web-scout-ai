@@ -102,10 +102,12 @@ def render_javascript_page(
             page = context.new_page()
             request_count = 0
             blocked_count = 0
+            total_response_bytes = 0
+            max_total_response_bytes = max_html_bytes * 2
             timeout_ms = int(max(3.0, min(timeout_seconds, 45.0)) * 1000)
 
             def handle_route(route):
-                nonlocal request_count, blocked_count
+                nonlocal request_count, blocked_count, total_response_bytes
                 request = route.request
                 request_count += 1
                 request_url = request.url
@@ -126,8 +128,25 @@ def render_javascript_page(
                     safe_request_url = validate_public_url(request_url)
                     if not robots_allowed(safe_request_url):
                         raise UnsafeURLError("robots.txt disallows this browser resource.")
-                    # Do not let Chromium follow a redirect to an unchecked URL.
-                    route.continue_(timeout=timeout_ms, max_redirects=0)
+                    # Fetch one hop only so redirects cannot escape URL/robots validation.
+                    fetched = route.fetch(timeout=timeout_ms, max_redirects=0)
+                    if fetched.status >= 300:
+                        blocked_count += 1
+                        if log:
+                            log(f"Browser redirect or denied response blocked: {request_url} (HTTP {fetched.status})")
+                        route.abort()
+                        return
+                    body = fetched.body()
+                    if len(body) > max_html_bytes:
+                        raise BrowserEngineUnavailable(
+                            f"Browser resource exceeded the {max_html_bytes}-byte per-resource limit."
+                        )
+                    if total_response_bytes + len(body) > max_total_response_bytes:
+                        raise BrowserEngineUnavailable(
+                            f"Browser session exceeded the {max_total_response_bytes}-byte total response budget."
+                        )
+                    total_response_bytes += len(body)
+                    route.fulfill(response=fetched)
                 except Exception as exc:
                     blocked_count += 1
                     if log:
@@ -174,6 +193,7 @@ def render_javascript_page(
                 "content_type": response.headers.get("content-type", "text/html"),
                 "request_count": request_count,
                 "blocked_request_count": blocked_count,
+                "response_bytes": total_response_bytes,
             }
         finally:
             browser.close()
