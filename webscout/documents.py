@@ -39,6 +39,7 @@ def _ocr_scanned_pages(
             for page_index, item in enumerate(pages):
                 if item["text"].strip() or processed >= max_pages:
                     continue
+                processed += 1
                 page = document.load_page(page_index)
                 scale = dpi / 72.0
                 pixmap = page.get_pixmap(
@@ -52,7 +53,6 @@ def _ocr_scanned_pages(
                     )
                     continue
                 image = Image.open(BytesIO(pixmap.tobytes("png")))
-                processed += 1
                 attempted_pages.append(page_index + 1)
                 try:
                     extracted = pytesseract.image_to_string(
