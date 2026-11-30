@@ -195,7 +195,7 @@ class Crawler:
                             prefix = f"{category.replace('_', ' ').title()} (HTTP {response.status_code}): {url}"
                         self.logs.append(
                             f"{prefix}. {guidance} WebScout will not attempt to bypass restrictions "
-                            "or retry with evasion techniques."
+                            "and will not retry with evasion techniques."
                         )
                         continue
                     response.raise_for_status()
