@@ -34,7 +34,7 @@ def extract_pdf_document(content: bytes, source_url: str, max_pages: int = 100) 
         observations.extend(
             extract_statistical_observations(
                 [table_item["rows"]], source_url, source_page=table_item["page"],
-                table_titles=[table_item["title"]],
+                table_titles=[table_item["title"]],\n                table_indices=[table_item["table_index"]],
             )
         )
 
