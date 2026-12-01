@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -15,8 +15,35 @@ from .diagnostics import classify_http_response
 from .planner import prioritize_discovered_urls, score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
+from .json_normalizer import normalize_json_payload
 
 USER_AGENT = "WebScoutAI/0.1 (+https://github.com/)"
+
+
+def _next_world_bank_page(record: dict) -> str | None:
+    """Build the next page URL only for a recognized World Bank Indicators v2 response."""
+    if record.get("document_type") != "json":
+        return None
+    source_url = str(record.get("source_url") or "")
+    parts = urlsplit(source_url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname != "api.worldbank.org"
+        or not parts.path.startswith("/v2/country/")
+        or "/indicator/" not in parts.path
+    ):
+        return None
+    normalized = normalize_json_payload(record.get("json_data"), source_url)
+    if normalized.get("normalization_method") != "world_bank_api":
+        return None
+    pagination = normalized.get("pagination") or {}
+    next_page = pagination.get("next_page")
+    if not pagination.get("has_more") or not isinstance(next_page, int) or next_page < 2:
+        return None
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key.lower() != "page"]
+    query.append(("page", str(next_page)))
+    candidate = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+    return validate_public_url(candidate)
 
 
 class CrawlError(RuntimeError):
@@ -320,6 +347,13 @@ class Crawler:
                     record["relevance_score"] = relevance_score
                     record["matched_goal_terms"] = matched_terms
                     record["status_code"] = collected_status
+                    record.setdefault("provenance", {}).update({
+                        "http_status": collected_status,
+                        "retrieved_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "content_type": content_type.split(";", 1)[0].strip().lower() or "unknown",
+                        "etag": response.headers.get("etag"),
+                        "last_modified": response.headers.get("last-modified"),
+                    })
                     if browser_metadata:
                         record["rendering_engine"] = "playwright"
                         record["browser_request_count"] = browser_metadata["request_count"]
@@ -328,6 +362,23 @@ class Crawler:
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
+
+                    if record.get("document_type") == "json":
+                        try:
+                            next_api_page = _next_world_bank_page(record)
+                        except UnsafeURLError as exc:
+                            next_api_page = None
+                            self.logs.append(f"Blocked unsafe API pagination URL for {url}: {exc}")
+                        if next_api_page:
+                            if next_api_page not in visited and all(next_api_page != queued for queued, _ in queue):
+                                if len(visited) + len(queue) < self.config.max_pages:
+                                    queue.append((next_api_page, depth))
+                                    self.logs.append(f"World Bank API pagination: queued page {urlsplit(next_api_page).query} from {url}")
+                                else:
+                                    self.logs.append(
+                                        f"World Bank API pagination is available for {url}, but the collection page limit "
+                                        f"({self.config.max_pages}) has been reached. Increase Maximum pages to collect it."
+                                    )
 
                     host = urlsplit(url).hostname or ""
                     origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
