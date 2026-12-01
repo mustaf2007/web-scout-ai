@@ -26,6 +26,35 @@ def _decode_text(content: bytes) -> str:
         return content.decode("cp1252", errors="replace")
 
 
+
+def _text_record(content: bytes, source_url: str) -> dict[str, Any]:
+    """Extract bounded plain-text paragraphs with stable source positions."""
+    text = _decode_text(content).replace("\r\n", "\n").replace("\r", "\n")
+    paragraphs = []
+    for block in __import__("re").split(r"\n[ \t]*\n+", text):
+        block = "\n".join(line.rstrip() for line in block.splitlines()).strip()
+        if block:
+            paragraphs.append(block[:4000])
+        if len(paragraphs) >= 10000:
+            break
+    if not paragraphs and text.strip():
+        paragraphs = [text.strip()[:4000]]
+    title = PurePosixPath(urlsplit(source_url).path).name or "Text document"
+    segments = [
+        {"text": paragraph, "source_paragraph": index}
+        for index, paragraph in enumerate(paragraphs, start=1)
+    ]
+    return {
+        "source_url": source_url,
+        "document_type": "txt",
+        "title": title,
+        "text": "\n\n".join(paragraphs)[:120000],
+        "paragraphs": paragraphs,
+        "narrative_segments": segments,
+        "paragraph_count": len(paragraphs),
+        "extraction_method": "plain-text",
+    }
+
 def _csv_record(content: bytes, source_url: str) -> dict[str, Any]:
     text = _decode_text(content)
     sample = text[:8192]
@@ -186,6 +215,9 @@ def extract_response(
     elif mime in {"application/rss+xml", "application/atom+xml"} or suffix in {".rss", ".atom"}:
         record = parse_feed(content, source_url)
         method = "feedparser-xml"
+    elif mime == "text/plain" or suffix == ".txt":
+        record = _text_record(content, source_url)
+        method = "plain-text"
     elif mime in {"text/csv", "application/csv"} or suffix == ".csv":
         record = _csv_record(content, source_url)
         method = "csv"
