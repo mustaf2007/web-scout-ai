@@ -577,5 +577,5 @@ def test_streamed_decoded_response_removes_wire_encoding_headers():
     response = crawler._bounded_get("https://example.com/robots.txt", timeout=5, max_bytes=100)
     assert response.text == "User-agent: *\nAllow: /"
     assert "content-encoding" not in response.headers
-    assert "content-length" not in response.headers
+    assert response.headers.get("content-length") == str(len(response.content))
     assert streamed.closed is True
