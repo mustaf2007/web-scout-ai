@@ -45,6 +45,27 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
         table_titles=table_titles,
         source_title=title or (page_headings[0] if page_headings else ""),
     )
+    # Preserve semantic text blocks separately from the flattened page text.
+    # These segments support evidence-backed extraction without losing section context.
+    narrative_segments = []
+    current_section = ""
+    seen_blocks = set()
+    for element in soup.find_all(["h1", "h2", "h3", "h4", "p", "li", "dt", "dd", "blockquote"]):
+        block_text = " ".join(element.get_text(" ", strip=True).split())
+        if not block_text:
+            continue
+        if element.name in {"h1", "h2", "h3", "h4"}:
+            current_section = block_text[:500]
+            continue
+        if block_text in seen_blocks:
+            continue
+        seen_blocks.add(block_text)
+        narrative_segments.append({
+            "text": block_text[:4000],
+            "source_section": current_section,
+            "source_block": len(narrative_segments) + 1,
+        })
+    result["narrative_segments"] = narrative_segments[:10000]
     if "canonical" in fields:
         canonical = soup.find("link", rel="canonical")
         result["canonical"] = urljoin(url, canonical.get("href")) if canonical and canonical.get("href") else url
