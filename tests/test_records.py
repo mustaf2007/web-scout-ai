@@ -289,3 +289,25 @@ def test_narrative_extractor_ignores_unlabelled_prose_and_respects_limit():
     assert extract_narrative_records(prose, "https://example.org/report.pdf") == []
     with pytest.raises(ValueError):
         extract_narrative_records([], "https://example.org/report.pdf", max_records=0)
+
+def test_html_narrative_segments_keep_section_and_block_provenance():
+    from webscout.records import extract_narrative_records
+
+    rows = extract_narrative_records(
+        [
+            {"text": "Programme: Coastal Research Fellowship", "source_section": "Funding", "source_block": 4},
+            {"text": "Organization: Example Institute", "source_section": "Funding", "source_block": 5},
+            {"text": "Deadline: 30 June 2027", "source_section": "Funding", "source_block": 6},
+        ],
+        "https://example.org/funding",
+        schema={"title": ["programme"], "date": ["deadline"]},
+        document_type="html",
+    )
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Coastal Research Fellowship"
+    assert rows[0]["organization"] == "Example Institute"
+    assert rows[0]["date"] == "30 June 2027"
+    assert rows[0]["source_section"] == "Funding"
+    assert rows[0]["source_block"] == 4
+    assert rows[0]["source_document_type"] == "html"
+    assert rows[0]["review_status"] == "review_required"
