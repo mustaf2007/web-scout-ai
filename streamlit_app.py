@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import shutil
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import pandas as pd
 import streamlit as st
 from webscout.crawler import Crawler
@@ -13,7 +14,7 @@ from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
-from webscout.json_normalizer import normalize_json_payload
+from webscout.json_normalizer import flag_duplicate_observations, normalize_json_payload
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -216,6 +217,22 @@ if records:
     ]
     for _json_source, normalized_result in json_normalizations:
         observations.extend(normalized_result.get("statistical_observations", []))
+    observations = flag_duplicate_observations(observations)
+
+    def api_endpoint_key(source_url: str) -> str:
+        parts = urlsplit(source_url)
+        query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key.lower() != "page"]
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+    api_page_coverage = {}
+    for source_record, normalized_result in json_normalizations:
+        endpoint_key = api_endpoint_key(source_record.get("source_url", ""))
+        page = normalized_result.get("pagination", {}).get("page") or 1
+        pages = normalized_result.get("pagination", {}).get("pages")
+        coverage = api_page_coverage.setdefault(endpoint_key, {"collected": set(), "pages": pages})
+        coverage["collected"].add(page)
+        if pages is not None:
+            coverage["pages"] = max(int(coverage["pages"] or 0), int(pages))
     html_page_records = [record for record in records if record.get("document_type") == "html"]
     schema_for_run = st.session_state.get("record_schema", {})
     generic_records = []
@@ -604,9 +621,11 @@ if records:
                     "Normalized records": len(normalized.get("normalized_records", [])),
                     "Statistical observations": len(normalized.get("statistical_observations", [])),
                     "Missing values": normalized.get("missing_value_count", 0),
-                    "Pagination": (
-                        f"Page {normalized['pagination'].get('page')} of {normalized['pagination'].get('pages')}"
-                        if normalized.get("pagination", {}).get("page") is not None else "Not detected"
+                    "Pages collected": (
+                        f"{len(api_page_coverage[api_endpoint_key(source.get('source_url', ''))]['collected'])}/"
+                        f"{api_page_coverage[api_endpoint_key(source.get('source_url', ''))]['pages']}"
+                        if api_page_coverage[api_endpoint_key(source.get('source_url', ''))].get("pages") is not None
+                        else "Not reported"
                     ),
                 }
                 for source, normalized in json_normalizations
@@ -624,8 +643,17 @@ if records:
                     if pagination:
                         st.markdown("**Pagination**")
                         st.json(pagination)
-                        if pagination.get("has_more") is True:
-                            st.warning(f"Additional API pages are available. Next page: {pagination.get('next_page')}. This run reports pagination but does not automatically request subsequent API pages.")
+                        endpoint_coverage = api_page_coverage.get(api_endpoint_key(record.get("source_url", "")), {})
+                        expected_pages = endpoint_coverage.get("pages")
+                        collected_pages = endpoint_coverage.get("collected", set())
+                        if expected_pages is not None and len(collected_pages) >= int(expected_pages):
+                            st.success(f"All {expected_pages} API page(s) reported by the source were collected.")
+                        elif pagination.get("has_more") is True:
+                            st.warning(
+                                f"Pagination remains incomplete: collected {len(collected_pages)} of "
+                                f"{expected_pages or 'an unknown number of'} pages. "
+                                "Check crawler logs and increase Maximum pages if the collection limit was reached."
+                            )
                         elif pagination.get("has_more") is False:
                             st.success("No additional API pages are reported by this response.")
                     for warning in normalized.get("warnings", []):
