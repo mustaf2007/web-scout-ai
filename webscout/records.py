@@ -344,3 +344,63 @@ def extract_html_records(
                 seen.add(fingerprint)
                 output.append(record)
     return output
+
+
+
+def extract_pdf_table_records(
+    tables: Sequence[Mapping[str, object]],
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    document_title: str = "",
+    max_records: int = 500,
+) -> list[dict]:
+    """Convert extracted PDF table rows into auditable generic records.
+
+    The PDF text/table parser remains responsible for reading the file. This
+    function maps its already-extracted rows to the same user-defined schema
+    used by HTML tables, without pretending OCR candidates are verified data.
+    """
+    from html import escape as html_escape
+
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    output: list[dict] = []
+    for table in tables[:100]:
+        rows = table.get("rows", [])
+        if not isinstance(rows, (list, tuple)) or len(rows) < 3:
+            continue
+        safe_rows = []
+        for row in rows[:1000]:
+            if not isinstance(row, (list, tuple)):
+                continue
+            safe_rows.append([str(cell or "")[:2000] for cell in row[:100]])
+        if len(safe_rows) < 3:
+            continue
+        markup = "<table>"
+        if document_title:
+            markup += f"<caption>{html_escape(document_title[:300])}</caption>"
+        for row_index, row in enumerate(safe_rows):
+            tag = "th" if row_index == 0 else "td"
+            markup += "<tr>" + "".join(f"<{tag}>{html_escape(cell)}</{tag}>" for cell in row) + "</tr>"
+        markup += "</table>"
+        extracted = extract_table_records(
+            markup,
+            source_url,
+            schema=schema,
+            min_records=2,
+            max_records=max_records - len(output),
+        )
+        for record in extracted:
+            record["source_page"] = int(table.get("page", 0) or 0) or None
+            record["source_table_index"] = int(table.get("table_index", 0) or 0)
+            record["source_document_title"] = document_title[:300]
+            record["extraction_method"] = "pdf_table"
+            record["record_id"] = hashlib.sha256(
+                (record["record_id"] + "|" + str(record["source_page"]) + "|" +
+                 str(record["source_table_index"])).encode("utf-8")
+            ).hexdigest()[:20]
+            output.append(record)
+            if len(output) >= max_records:
+                return output
+    return output
