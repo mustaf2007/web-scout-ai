@@ -643,7 +643,7 @@ def extract_narrative_records(
             evidence = "\n".join(current_evidence)
             record = _attach_provenance(record, source_url, evidence, "narrative_labelled_fields")
             for key, value in current_location.items():
-                if key in {"source_page", "source_paragraph", "source_slide", "source_section"} and value is not None:
+                if key in {"source_page", "source_paragraph", "source_slide", "source_section", "source_block"} and value is not None:
                     record[key] = value
             record["source_document_type"] = document_type
             record["review_status"] = "review_required"
