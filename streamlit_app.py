@@ -8,6 +8,7 @@ import streamlit as st
 from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
+from webscout.schema import parse_record_schema
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -147,27 +148,7 @@ with st.container(border=True):
         min_records = st.number_input("Minimum repeated items", min_value=2, max_value=10, value=2)
         max_records = st.number_input("Maximum extracted items per page", min_value=1, max_value=500, value=200)
 
-def parse_record_schema(raw: str) -> dict[str, list[str]]:
-    schema: dict[str, list[str]] = {}
-    for line_number, line in enumerate(raw.splitlines(), start=1):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if ":" not in line:
-            raise ValueError(f"Schema line {line_number} must use field_name: alias one, alias two.")
-        field, aliases_raw = line.split(":", 1)
-        field = field.strip()
-        aliases = [part.strip() for part in aliases_raw.split(",") if part.strip()]
-        if not field or not field[0].isalpha() or not field.replace("_", "").isalnum():
-            raise ValueError(f"Schema line {line_number} has an invalid field name.")
-        if not aliases or len(aliases) > 20 or len(field) > 60 or any(len(alias) > 100 for alias in aliases):
-            raise ValueError(f"Schema line {line_number} has invalid or oversized aliases.")
-        if field in schema:
-            raise ValueError(f"Schema field {field!r} is repeated.")
-        schema[field] = aliases
-        if len(schema) > 30:
-            raise ValueError("Use no more than 30 custom fields.")
-    return schema
+
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
