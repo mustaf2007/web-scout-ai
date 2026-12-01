@@ -213,6 +213,11 @@ def _world_bank_observations(
             "decimal": item.get("decimal"),
             "source_url": source_url,
             "source_title": "World Bank Indicators API",
+            "source_provider": "World Bank",
+            "source_database_id": metadata.get("sourceid") or metadata.get("sourceId"),
+            "source_last_updated": metadata.get("lastupdated") or metadata.get("last_updated"),
+            "source_api_page": metadata.get("page"),
+            "source_api_pages": metadata.get("pages"),
             "source_page": None,
             "source_page_type": "json_api",
             "source_record_index": index,
@@ -315,6 +320,9 @@ def normalize_json_payload(
                     "indicator": row["indicator"], "indicator_code": row["indicator_code"],
                     "year": row["year"], "value": row["value"], "unit": row["unit"],
                     "observation_status": row["observation_status"], "decimal": row["decimal"],
+                    "source_provider": row["source_provider"],
+                    "source_database_id": row["source_database_id"],
+                    "source_last_updated": row["source_last_updated"],
                 },
             }
             for row in observations
