@@ -504,3 +504,47 @@ def test_streaming_response_closes_when_iteration_raises():
     with pytest.raises(RuntimeError, match="stream interrupted"):
         crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=20)
     assert streamed.closed is True
+
+
+
+def test_crawler_skips_oversized_stream_before_document_parser(monkeypatch):
+    import httpx
+    import webscout.crawler as crawler_module
+
+    class StreamResponse:
+        def __init__(self, url):
+            self.status_code = 404 if url.endswith("/robots.txt") else 200
+            self.headers = {"content-type": "text/html"}
+            self.request = httpx.Request("GET", url)
+            self.closed = False
+            self.url = url
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"x" * (10_001 if self.status_code == 200 else 0)
+
+    class Client:
+        def __init__(self):
+            self.responses = []
+        def stream(self, method, url, **kwargs):
+            response = StreamResponse(url)
+            self.responses.append(response)
+            return response
+
+    def parser_must_not_run(*args, **kwargs):
+        raise AssertionError("Oversized body reached document parser")
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr(crawler_module, "extract_response", parser_must_not_run)
+    client = Client()
+    crawler = Crawler(
+        CrawlConfig(max_pages=1, max_depth=0, max_response_bytes=10_000),
+        client=client,
+        sleep=lambda _: None,
+    )
+    records = crawler.run(["https://example.com/large"], ExtractionPlan())
+    assert records == []
+    assert all(response.closed for response in client.responses)
+    assert any("Skipped oversized response after reading more than 10000 bytes" in item for item in crawler.logs)
