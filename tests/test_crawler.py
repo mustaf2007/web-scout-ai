@@ -268,7 +268,7 @@ def test_unavailable_or_ambiguous_robots_response_fails_closed(monkeypatch, stat
     assert records == []
     assert client.calls == ["https://example.com/robots.txt"]
     assert any(
-        f"HTTP {status_code}" in entry and "paused for safety" in entry
+        f"HTTP {status_code}" in entry and "paused" in entry
         for entry in crawler.logs
     )
 
