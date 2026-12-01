@@ -39,7 +39,7 @@ def _walk_collections(value: Any, *, depth: int = 0, path: str = "$"):
                 yield from _walk_collections(child, depth=depth + 1, path=f"{path}.{key}")
 
 
-def _world_bank_parts(payload: Any):
+def _world_bank_parts(payload: Any, source_url: str):
     if not isinstance(payload, list) or len(payload) < 2:
         return None
     metadata, observations = payload[0], payload[1]
@@ -53,8 +53,9 @@ def _world_bank_parts(payload: Any):
     ):
         return None
     if not observations:
-        # An empty second array is a valid World Bank collection only when the
-        # request URL identifies the v2 API's country/indicator resource.
+        parsed = urlsplit(source_url)
+        if parsed.hostname != "api.worldbank.org" or not parsed.path.startswith("/v2/"):
+            return None
         return metadata, observations
     sample = observations[0]
     if not isinstance(sample.get("indicator"), dict) or not isinstance(sample.get("country"), dict):
@@ -188,6 +189,16 @@ def normalize_json_payload(
     """
     if max_bytes < 1 or max_records < 1:
         raise ValueError("max_bytes and max_records must be positive")
+    if isinstance(payload, (str, bytes, bytearray)):
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError, UnicodeDecodeError) as exc:
+            return {
+                "normalization_status": "invalid", "normalization_method": "generic_json",
+                "source_url": source_url, "raw_record_count": 0, "normalized_records": [],
+                "statistical_observations": [], "metadata": {}, "pagination": {},
+                "missing_value_count": 0, "warnings": [f"Invalid JSON: {exc}"],
+            }
     try:
         raw_json = json.dumps(payload, ensure_ascii=False, default=str)
     except (TypeError, ValueError) as exc:
@@ -205,7 +216,7 @@ def normalize_json_payload(
             "missing_value_count": 0, "warnings": [f"JSON payload exceeds normalization limit ({max_bytes} bytes)"],
         }
 
-    wb = _world_bank_parts(payload)
+    wb = _world_bank_parts(payload, source_url)
     warnings: list[str] = []
     normalized: list[dict[str, Any]] = []
     observations: list[dict[str, Any]] = []
