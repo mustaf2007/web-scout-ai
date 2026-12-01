@@ -199,3 +199,19 @@ def test_missing_world_bank_identifier_fields_are_flagged_and_retained():
     assert observation["country"] == "Unknown country"
     assert any("Indicator identifier is missing" in item for item in observation["quality_warnings"])
     assert any("Country identifier is missing" in item for item in observation["quality_warnings"])
+
+
+
+def test_empty_string_unit_is_preserved_without_missing_unit_warning():
+    result = normalize_json_payload(wb_payload([wb_row(unit="")]), WB_URL)
+    observation = result["statistical_observations"][0]
+    assert observation["unit"] == ""
+    assert not any("Unit field is not supplied" in item for item in observation["quality_warnings"])
+
+
+def test_non_finite_numeric_strings_are_not_accepted_as_observations():
+    result = normalize_json_payload(wb_payload([wb_row(value="NaN")]), WB_URL)
+    observation = result["statistical_observations"][0]
+    assert observation["value"] is None
+    assert observation["source_value"] == "NaN"
+    assert any("not numeric" in item for item in observation["quality_warnings"])
