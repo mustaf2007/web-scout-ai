@@ -411,3 +411,96 @@ def test_crawler_reports_pagination_when_maximum_pages_prevents_next_request(mon
     )
     assert client.target_calls == 1
     assert any("collection page limit (1) has been reached" in item for item in crawler.logs)
+
+
+
+@pytest.mark.parametrize("headers", [{}, {"content-length": "1"}])
+def test_streaming_response_stops_at_byte_limit_even_without_or_with_misleading_length(headers):
+    import httpx
+    from contextlib import contextmanager
+
+    class StreamResponse:
+        status_code = 200
+        request = httpx.Request("GET", "https://example.com/data")
+        def __init__(self):
+            self.headers = headers
+            self.closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"12345"
+            yield b"67890"
+            yield b"must-not-be-read"
+
+    stream_response = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return stream_response
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    response = crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=8)
+
+    assert response.content == b"12345678"
+    assert response.extensions["webscout_oversized"] is True
+    assert response.extensions["webscout_bytes_read"] == 10
+    assert stream_response.closed is True
+
+
+def test_streaming_response_with_unknown_length_is_buffered_when_within_limit():
+    import httpx
+
+    class StreamResponse:
+        status_code = 200
+        headers = {}
+        request = httpx.Request("GET", "https://example.com/data")
+        closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"small "
+            yield b"payload"
+
+    streamed = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return streamed
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    response = crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=20)
+    assert response.content == b"small payload"
+    assert response.extensions["webscout_oversized"] is False
+    assert streamed.closed is True
+
+
+def test_streaming_response_closes_when_iteration_raises():
+    import httpx
+
+    class StreamResponse:
+        status_code = 200
+        headers = {}
+        request = httpx.Request("GET", "https://example.com/data")
+        closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"partial"
+            raise RuntimeError("stream interrupted")
+
+    streamed = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return streamed
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    with pytest.raises(RuntimeError, match="stream interrupted"):
+        crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=20)
+    assert streamed.closed is True
