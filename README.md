@@ -12,7 +12,7 @@ The Streamlit workspace includes a responsive visual system with four selectable
 ## Current capabilities
 
 ### Discovery and collection
-- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, response-size limits and per-page delays.
+- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, streaming response-byte limits and per-page delays.
 - Optional Playwright/Chromium rendering for JavaScript-dependent HTML pages. It is opt-in; static HTTP extraction remains the default.
 - robots.txt policy checks. The host is paused whenever the robots policy cannot be verified, including 401/403/429, other ambiguous 4xx/5xx responses, redirects, and server/network failures. Only an explicitly missing robots.txt resource (404/410) is treated as having no published rules.
 - Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal. RSS/Atom feeds mistakenly listed as sitemap resources are recognized and their entry links are treated as feed discovery candidates.
@@ -112,7 +112,7 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented.
 - Search-engine discovery, scheduled jobs, persistent job queues, database-backed history, user accounts and multi-tenancy are not yet implemented.
 - PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
-- Response and document limits are enforced to reduce resource-exhaustion risks.
+- Response bodies are read incrementally and stopped when the configured byte limit is exceeded; robots.txt uses a separate 256 KB cap. This bounds response-body buffering in the HTTP crawler.
 
 ### Nested JSON API normalization
 
@@ -122,11 +122,11 @@ The first statistical API adapter recognizes the World Bank Indicators API v2 re
 
 The normalizer applies a 10 MB JSON payload limit and a 20,000-record default normalization cap. Limits produce visible warnings rather than silently implying complete extraction. Normalized records and statistical observations can be exported separately as CSV or JSON. Existing JSON extraction and other document-format engines remain unchanged.
 
-Opt-in live smoke tests for the three Somalia World Bank indicators are available with:
+Opt-in live integration tests for the three Somalia World Bank indicators are available with:
 
     WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q tests/integration
 
-Routine CI uses deterministic fixtures and skips live network tests. To run the live endpoint checks locally, set `WEBSCOUT_LIVE_API_TESTS=1` and run `python -m pytest -q tests/integration`. A passing fixture suite does not certify current external API availability or the correctness of every public API schema.
+Routine CI uses deterministic fixtures and skips live network tests. A dedicated GitHub Actions workflow runs these live checks on updates to the feature branch and can be manually dispatched after merge. To run locally, set `WEBSCOUT_LIVE_API_TESTS=1` and run `python -m pytest -q tests/integration`. A passing fixture suite does not certify current external API availability or the correctness of every public API schema.
 
 ## Safety and responsible use
 
@@ -134,7 +134,7 @@ Routine CI uses deterministic fixtures and skips live network tests. To run the 
 - Respect site terms, robots.txt directives and rate limits.
 - Do not bypass authentication, paywalls, CAPTCHAs, bot protections or access controls.
 - Do not submit confidential, personal or regulated information.
-- Private/local addresses are blocked to reduce SSRF risk. Deployment-level network egress restrictions and a security review are still recommended.
+- Private/local addresses are blocked during URL preflight validation. This does not fully eliminate DNS rebinding because the HTTP client and Chromium perform their own connection-time DNS resolution. The hosted Streamlit deployment does not provide a verified network-level egress firewall in this repository. Use trusted public URLs only, keep browser rendering disabled for untrusted targets, and deploy behind public-destination egress controls before accepting arbitrary user-supplied URLs.
 
 ## Tests
 
