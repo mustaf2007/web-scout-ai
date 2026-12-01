@@ -188,3 +188,39 @@ def test_seed_only_mode_does_not_expand_sitemaps_or_links(monkeypatch):
     records = crawler.run(["https://example.com/"], ExtractionPlan(goal_terms=["gdp"]))
     assert len(records) == 1
     assert records[0]["source_url"] == "https://example.com/"
+
+def test_rendered_dom_is_used_for_followup_link_discovery(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    seed_html = '<html><head><title>Seed</title></head><body><h1>Seed</h1></body></html>'
+    rendered_html = '<html><head><title>Rendered</title></head><body><h1>Rendered</h1><a href="/rendered-item">Rendered item</a></body></html>'
+
+    class Response:
+        status_code = 200
+        headers = {"content-type": "text/html"}
+        content = seed_html.encode()
+        text = seed_html
+        is_redirect = False
+        def raise_for_status(self): pass
+
+    class Robots:
+        status_code = 404
+        text = ""
+
+    class Client:
+        def get(self, url, **kwargs):
+            return Robots() if url.endswith("robots.txt") else Response()
+
+    def fake_render(url, **kwargs):
+        return {"url": url, "html": rendered_html, "content_type": "text/html",
+                "status_code": 200, "request_count": 1, "blocked_request_count": 0,
+                "response_bytes": len(rendered_html)}
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr("webscout.browser.render_javascript_page", fake_render)
+    crawler = Crawler(CrawlConfig(max_pages=2, max_depth=1, discovery_mode="broad"),
+                      client=Client(), sleep=lambda _: None)
+    records = crawler.run(["https://example.com/"], ExtractionPlan(fields=["title"]),
+                          render_javascript=True)
+    assert len(records) == 2
+    assert any(r.get("source_url") == "https://example.com/rendered-item" for r in records)
