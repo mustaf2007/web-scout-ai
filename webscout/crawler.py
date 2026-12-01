@@ -247,6 +247,7 @@ class Crawler:
 
                     response_body = response.content
                     response_text = getattr(response, "text", None)
+                    discovered_html = response_text or response_body.decode("utf-8", errors="replace")
                     collected_status = response.status_code
                     browser_metadata = None
                     is_html_response = (
@@ -268,6 +269,7 @@ class Crawler:
                         url = browser_metadata["url"]
                         response_body = browser_metadata["html"].encode("utf-8")
                         response_text = browser_metadata["html"]
+                        discovered_html = browser_metadata["html"]
                         content_type = browser_metadata["content_type"]
                         collected_status = browser_metadata["status_code"]
 
@@ -335,7 +337,7 @@ class Crawler:
                             if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
                                 queue.append((sitemap_url, depth + 1))
                     if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and is_html and self.config.discovery_mode != "seed_only":
-                        html_body = getattr(response, "text", "") or ""
+                        html_body = discovered_html
                         feed_urls = discover_feed_urls(html_body, url)
                         candidates = prioritize_discovered_urls(
                             discover_links(html_body, url) + feed_urls,
