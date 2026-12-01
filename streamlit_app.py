@@ -237,15 +237,19 @@ if records:
         ))
     pdf_document_records = [record for record in records if record.get("document_type") == "pdf"]
     for document in pdf_document_records:
+        if len(generic_records) >= 2000:
+            break
         generic_records.extend(extract_pdf_table_records(
             document.get("pdf_tables", []),
             document.get("source_url", ""),
             schema=schema_for_run,
             document_title=document.get("title", ""),
-            max_records=max(0, 2000 - len(generic_records)),
+            max_records=2000 - len(generic_records),
         ))
     tabular_documents = [record for record in records if record.get("document_type") in {"csv", "xlsx", "docx", "pptx"}]
     for document in tabular_documents:
+        if len(generic_records) >= 2000:
+            break
         document_type = document.get("document_type", "")
         tables = []
         if document_type == "csv":
@@ -267,7 +271,7 @@ if records:
             schema=schema_for_run,
             document_title=document.get("title", ""),
             document_type=document_type,
-            max_records=max(0, 2000 - len(generic_records)),
+            max_records=2000 - len(generic_records),
         ))
     generic_records = generic_records[:2000]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
