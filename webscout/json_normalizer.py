@@ -106,6 +106,56 @@ def _pagination(metadata: Any, source_url: str) -> dict[str, Any]:
     }
 
 
+def _generic_metadata_and_pagination(payload: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Detect common metadata and pagination conventions without assuming one API."""
+    metadata: dict[str, Any] = {}
+    pagination_source: dict[str, Any] = {}
+
+    def visit(value: Any, depth: int = 0):
+        nonlocal metadata, pagination_source
+        if depth > 8 or not isinstance(value, dict):
+            return
+        for key in ("meta", "metadata", "pagination"):
+            candidate = value.get(key)
+            if isinstance(candidate, dict):
+                metadata = dict(candidate)
+                pagination_source = dict(candidate)
+                break
+        if not pagination_source and any(
+            key in value for key in ("page", "pages", "per_page", "total", "next", "next_page", "has_more")
+        ):
+            pagination_source = dict(value)
+        for child in value.values():
+            if isinstance(child, dict) and not pagination_source:
+                visit(child, depth + 1)
+
+    visit(payload)
+    if not pagination_source:
+        return metadata, {}
+    page = pagination_source.get("page", pagination_source.get("current_page"))
+    pages = pagination_source.get("pages", pagination_source.get("total_pages"))
+    next_value = pagination_source.get("next", pagination_source.get("next_page", pagination_source.get("nextPage")))
+    has_more = pagination_source.get("has_more", pagination_source.get("hasNextPage"))
+    if has_more is None and isinstance(next_value, (str, int)):
+        has_more = bool(next_value)
+    try:
+        page_number = int(page) if page is not None else None
+        page_count = int(pages) if pages is not None else None
+    except (TypeError, ValueError):
+        page_number, page_count = None, None
+    if has_more is None and page_number is not None and page_count is not None:
+        has_more = page_number < page_count
+    return metadata, {
+        "page": page_number,
+        "pages": page_count,
+        "per_page": pagination_source.get("per_page", pagination_source.get("limit")),
+        "total": pagination_source.get("total", pagination_source.get("total_count")),
+        "has_more": bool(has_more) if has_more is not None else None,
+        "next_page": page_number + 1 if has_more and page_number is not None else None,
+        "next": next_value,
+    }
+
+
 def _world_bank_observations(
     metadata: dict[str, Any],
     rows: list[Any],
@@ -133,6 +183,10 @@ def _world_bank_observations(
         key = (str(country_code or ""), str(indicator_code or ""), str(year_raw or ""))
         seen[key] += 1
         row_warnings: list[str] = []
+        if not indicator_code:
+            row_warnings.append("Indicator identifier is missing from the source observation")
+        if not country_code:
+            row_warnings.append("Country identifier is missing from the source observation")
         if year is None:
             row_warnings.append("Observation date is missing or is not a four-digit year")
         if raw_value is None:
@@ -279,6 +333,7 @@ def normalize_json_payload(
         missing_count = sum(
             value is None for record in normalized for value in record.get("fields", {}).values()
         )
+        metadata, pagination = _generic_metadata_and_pagination(payload)
         method = "generic_json"
         if not normalized:
             warnings.append("No nested arrays of JSON objects were found; raw JSON remains available without inferred records")
