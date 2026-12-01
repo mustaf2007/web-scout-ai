@@ -46,7 +46,7 @@ st.markdown("""
 st.markdown('<p class="ws-section-kicker">01 / Research workspace</p>', unsafe_allow_html=True)
 st.markdown("### Define what you need to collect")
 st.write("Describe your research objective and provide public starting URLs. WebScout will build an extraction plan, collect permitted resources and organize the results for review.")
-st.info("Supported formats: HTML · PDF · PNG/JPEG/TIFF images · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
+st.info("Supported formats: HTML · PDF · Markdown (MD) · plain text (TXT) · PNG/JPEG/TIFF images · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
 with st.sidebar:
     st.subheader("Crawl controls")
     max_pages = st.slider("Maximum pages", 1, 50, 10)

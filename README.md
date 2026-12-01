@@ -32,6 +32,8 @@ The Streamlit workspace includes a responsive visual system with four selectable
 - JSON: preserves the returned public JSON structure.
 - RSS/Atom: feed title and entry-level title, URL, date and summary.
 - XML: generic XML text and structural metadata.
+- Plain text: bounded UTF-8/legacy-decoded paragraphs with paragraph-level source positions.
+- Markdown: `.md` / `.markdown` and Markdown MIME responses, with heading context, paragraph/list/table blocks and source line ranges; fenced code examples are excluded from narrative candidates.
 
 ### Research and data outputs
 - Conservative statistical observation extraction from HTML/PDF tables, retaining indicator, year when identifiable, value, detectable unit, source URL, page number where applicable and original row evidence.
@@ -50,7 +52,7 @@ Streamlit UI
   -> optional Playwright renderer (HTML only; opt-in)
   -> optional scanned-PDF and raster-image OCR (opt-in, bounded)
   -> extraction router
-       -> HTML / PDF / CSV / XLSX / DOCX / PPTX
+       -> HTML / PDF / TXT / Markdown / CSV / XLSX / DOCX / PPTX
        -> JSON / RSS / Atom / XML
   -> format-specific parsers
   -> provenance + relevance metadata
@@ -157,7 +159,7 @@ records = extract_repeated_records(
 )
 ```
 
-This deterministic extractor is intentionally conservative. It does not claim to understand every page layout, execute JavaScript, or infer missing values. It complements the existing format-specific engines. Integration into the Streamlit workflow and browser-rendered end-to-end source tests remain follow-on work.
+This deterministic extractor is intentionally conservative. It does not claim to understand every page layout, execute JavaScript, or infer missing values. It is integrated into the Streamlit universal-record workflow for collected HTML pages. The CI suite uses controlled fixtures and mocked browser responses; it does not certify extraction against every live external website.
 
 
 ## Universal record workflow
