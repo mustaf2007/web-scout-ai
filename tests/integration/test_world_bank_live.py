@@ -44,7 +44,7 @@ def test_live_world_bank_endpoint_crawls_all_pages_normalizes_and_exports(url):
     records = crawler.run([url], ExtractionPlan())
     json_records = [record for record in records if record.get("document_type") == "json"]
     if not json_records and any("Robots.txt disallowed" in item or "Could not verify robots.txt" in item for item in crawler.logs):
-        pytest.skip("Robots policy did not permit or could not verify access to this endpoint")
+        pytest.skip("Robots policy did not permit or could not verify access to this endpoint. Crawler logs: " + " | ".join(crawler.logs))
     assert json_records, "\n".join(crawler.logs)
 
     normalized_pages = [
