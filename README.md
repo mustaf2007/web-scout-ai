@@ -202,9 +202,9 @@ The Universal records workflow maps explicit tabular rows from CSV files, Excel 
 The Universal records workflow also extracts repeated object arrays from public JSON/API responses and repeated sibling elements from XML documents. User-defined schema aliases are mapped to extracted fields, while source URLs, evidence excerpts/hashes, stable record identifiers and extraction-method labels are retained. JSON/XML inputs are bounded to 2 MB and at most 2,000 examined objects/elements per document. XML DTD/entity declarations are rejected. Single standalone JSON/XML objects are not automatically treated as repeated datasets; only repeated structures are promoted.
 
 
-### Narrative document records (PDF, Word and PowerPoint)
+### Narrative document records (PDF, Word, PowerPoint, TXT and Markdown)
 
-The Universal records workflow can also identify **explicitly labelled field/value pairs** in PDF text-layer pages, Word paragraphs and PowerPoint slide text. User-defined schema aliases are supported. Adjacent labelled text blocks are grouped into a candidate, with page, paragraph or slide location, source URL, evidence excerpt/hash and stable record ID retained.
+The Universal records workflow can also identify **explicitly labelled field/value pairs** in PDF text-layer pages, Word paragraphs, PowerPoint slide text, plain-text paragraphs and Markdown blocks. Markdown candidates retain their heading context and source line range in the final record. User-defined schema aliases are supported. Adjacent labelled text blocks are grouped into a candidate, with page, paragraph or slide location, source URL, evidence excerpt/hash and stable record ID retained.
 
 This is deterministic extraction, not unrestricted semantic understanding: WebScout does not infer values that are not explicitly labelled, and ordinary unlabelled prose is not promoted to a record. Candidates are marked `review_required`; confidence is a conservative review hint, not a calibrated probability. Scanned-PDF OCR narrative is not automatically promoted in this release.
 

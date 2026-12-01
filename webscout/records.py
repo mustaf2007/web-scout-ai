@@ -643,7 +643,11 @@ def extract_narrative_records(
             evidence = "\n".join(current_evidence)
             record = _attach_provenance(record, source_url, evidence, "narrative_labelled_fields")
             for key, value in current_location.items():
-                if key in {"source_page", "source_paragraph", "source_slide", "source_section", "source_block"} and value is not None:
+                if key in {
+                    "source_page", "source_paragraph", "source_slide",
+                    "source_section", "source_block", "source_line",
+                    "source_line_end",
+                } and value is not None:
                     record[key] = value
             record["source_document_type"] = document_type
             record["review_status"] = "review_required"
@@ -662,14 +666,28 @@ def extract_narrative_records(
             if current_values:
                 flush()
             continue
-        if current_values and any(key in current_values for key in values):
+        if current_values and (
+            any(key in current_values for key in values)
+            or (
+                "source_section" in segment
+                and current_location.get("source_section") != segment.get("source_section")
+            )
+        ):
             flush()
         if not current_values:
             current_location = {
                 key: segment[key]
-                for key in ("source_page", "source_paragraph", "source_slide", "source_section", "source_block")
+                for key in (
+                    "source_page", "source_paragraph", "source_slide",
+                    "source_section", "source_block", "source_line",
+                    "source_line_end",
+                )
                 if key in segment
             }
+        elif "source_line_end" in segment:
+            # A Markdown candidate may span multiple adjacent list/paragraph
+            # blocks. Keep the first line as its start and extend its end.
+            current_location["source_line_end"] = segment["source_line_end"]
         for key, value in values.items():
             current_values.setdefault(key, value)
         current_evidence.append(str(segment.get("text", ""))[:4000])
