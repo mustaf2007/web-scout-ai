@@ -229,6 +229,27 @@ def _world_bank_observations(
     return output, warnings
 
 
+
+def flag_duplicate_observations(observations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return copied observations with duplicate country/indicator/year keys flagged."""
+    counts: Counter[tuple[str, str, str]] = Counter()
+    output: list[dict[str, Any]] = []
+    for observation in observations:
+        row = dict(observation)
+        warnings = list(row.get("quality_warnings") or [])
+        key_parts = (row.get("country_code"), row.get("indicator_code"), row.get("year"))
+        if all(value not in (None, "") for value in key_parts):
+            key = tuple(str(value) for value in key_parts)
+            counts[key] += 1
+            if counts[key] > 1 and not any("Duplicate country-indicator-year" in item for item in warnings):
+                warnings.append("Duplicate country-indicator-year key across collected API pages; source row retained for manual review")
+                if row.get("quality_status") == "validated":
+                    row["quality_status"] = "needs_review"
+        row["quality_warnings"] = warnings
+        output.append(row)
+    return output
+
+
 def normalize_json_payload(
     payload: Any,
     source_url: str,
