@@ -667,7 +667,7 @@ def extract_narrative_records(
         if not current_values:
             current_location = {
                 key: segment[key]
-                for key in ("source_page", "source_paragraph", "source_slide", "source_section")
+                for key in ("source_page", "source_paragraph", "source_slide", "source_section", "source_block")
                 if key in segment
             }
         for key, value in values.items():
