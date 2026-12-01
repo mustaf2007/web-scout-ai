@@ -29,10 +29,10 @@ def _decode_text(content: bytes) -> str:
 
 def _text_record(content: bytes, source_url: str) -> dict[str, Any]:
     """Extract bounded plain-text paragraphs with stable source positions."""
-    text = _decode_text(content).replace("\\r\\n", "\\n").replace("\\r", "\\n")
+    text = _decode_text(content).replace("\r\n", "\n").replace("\r", "\n")
     paragraphs = []
-    for block in __import__("re").split(r"\\n[ \\t]*\\n+", text):
-        block = "\\n".join(line.rstrip() for line in block.splitlines()).strip()
+    for block in __import__("re").split(r"\n[ \t]*\n+", text):
+        block = "\n".join(line.rstrip() for line in block.splitlines()).strip()
         if block:
             paragraphs.append(block[:4000])
         if len(paragraphs) >= 10000:
@@ -48,7 +48,7 @@ def _text_record(content: bytes, source_url: str) -> dict[str, Any]:
         "source_url": source_url,
         "document_type": "txt",
         "title": title,
-        "text": "\\n\\n".join(paragraphs)[:120000],
+        "text": "\n\n".join(paragraphs)[:120000],
         "paragraphs": paragraphs,
         "narrative_segments": segments,
         "paragraph_count": len(paragraphs),
