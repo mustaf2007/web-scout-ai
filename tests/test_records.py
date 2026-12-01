@@ -218,7 +218,7 @@ def test_extracts_labelled_narrative_fields_across_pdf_page_segments():
     rows = extract_narrative_records(
         segments,
         "https://example.org/report.pdf",
-        schema={"closing_date": ["deadline"]},
+        schema={"title": ["project"], "closing_date": ["deadline"]},
         document_type="pdf",
     )
     assert len(rows) == 1
@@ -246,7 +246,9 @@ def test_extracts_word_paragraph_candidates_with_paragraph_location():
         {"text": "This paragraph is descriptive prose without labelled fields."},
     ]
     rows = extract_narrative_records(
-        segments, "https://example.org/brief.docx", document_type="docx"
+        segments, "https://example.org/brief.docx",
+        schema={"title": ["programme"], "organization": ["funder"], "price": ["budget"]},
+        document_type="docx",
     )
     assert len(rows) == 1
     assert rows[0]["title"] == "Food Systems Innovation"
@@ -266,7 +268,7 @@ def test_extracts_powerpoint_narrative_with_slide_location_and_no_guessing():
             {"text": "Country: Kenya\nIndicator: Inflation\nValue: 5.2%", "source_slide": 8},
         ],
         "https://example.org/briefing.pptx",
-        schema={"metric_value": ["value"]},
+        schema={"country": ["country"], "indicator": ["indicator"], "metric_value": ["value"]},
         document_type="pptx",
     )
     assert len(rows) == 2
