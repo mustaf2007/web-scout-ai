@@ -114,6 +114,20 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
 - Response and document limits are enforced to reduce resource-exhaustion risks.
 
+### Nested JSON API normalization
+
+The JSON APIs workspace preserves the original JSON payload and adds a separate normalization layer. Generic nested arrays of objects are flattened into evidence-backed raw JSON records; they are not automatically treated as statistics. A documented field mapping can expose selected dotted paths.
+
+The first statistical API adapter recognizes the World Bank Indicators API v2 response envelope (pagination metadata plus an observation array). It maps country and indicator identifiers/names, year, value, unit, observation status and decimal precision. Null values remain null, duplicate country-indicator-year rows are retained and flagged, and source URL plus original observation evidence are preserved. Pagination metadata is reported; automatic retrieval of subsequent pages is not yet performed. Generic APIs without a recognized schema remain generic records until a mapping or dedicated adapter is supplied.
+
+The normalizer applies a 10 MB JSON payload limit and a 20,000-record default normalization cap. Limits produce visible warnings rather than silently implying complete extraction. Normalized records and statistical observations can be exported separately as CSV or JSON. Existing JSON extraction and other document-format engines remain unchanged.
+
+Opt-in live smoke tests for the three Somalia World Bank indicators are available with:
+
+    WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q tests/integration
+
+Routine CI uses deterministic fixtures and skips live network tests. A passing fixture suite does not certify current external API availability or the correctness of every public API schema.
+
 ## Safety and responsible use
 
 - Crawl only public resources you are authorized to access.
