@@ -238,7 +238,7 @@ if records:
     # Deterministic narrative extraction: only explicit labelled values are promoted.
     narrative_documents = [
         record for record in records
-        if record.get("document_type") in {"html", "pdf", "docx", "pptx", "txt"}
+        if record.get("document_type") in {"html", "pdf", "docx", "pptx", "txt", "markdown"}
     ]
     for document in narrative_documents:
         if len(generic_records) >= 2000:
@@ -247,7 +247,7 @@ if records:
         segments = []
         if doc_type == "html":
             segments = document.get("narrative_segments", [])
-        elif doc_type == "txt":
+        elif doc_type in {"txt", "markdown"}:
             segments = document.get("narrative_segments", [])
         if doc_type == "pdf":
             segments = [
