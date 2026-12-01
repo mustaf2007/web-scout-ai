@@ -1,4 +1,4 @@
-from webscout.records import extract_html_records, extract_jsonld_records, extract_office_table_records, extract_pdf_table_records, extract_repeated_records, extract_table_records
+from webscout.records import extract_html_records, extract_json_records, extract_jsonld_records, extract_office_table_records, extract_pdf_table_records, extract_repeated_records, extract_table_records, extract_xml_records
 
 HTML = """
 <html><body><main>
@@ -153,3 +153,56 @@ def test_extracts_word_and_powerpoint_table_records_with_location():
     assert slide_rows[0]["sector"] == "Agriculture"
     assert slide_rows[0]["source_slide"] == 4
     assert slide_rows[0]["extraction_method"] == "pptx_table"
+
+
+def test_extracts_repeated_records_from_json_api_payload():
+    payload = {
+        "results": [
+            {"country": "Somalia", "population": 18, "year": 2025},
+            {"country": "Kenya", "population": 55, "year": 2025},
+            {"country": "Uganda", "population": 50, "year": 2025},
+        ]
+    }
+    rows = extract_json_records(
+        payload, "https://api.example.org/population",
+        schema={"population_estimate": ["population"], "reference_year": ["year"]},
+    )
+    assert len(rows) == 3
+    assert rows[0]["country"] == "Somalia"
+    assert rows[0]["population_estimate"] == 18
+    assert rows[0]["reference_year"] == 2025
+    assert rows[0]["extraction_method"] == "json_array"
+    assert rows[0]["source_url"] == "https://api.example.org/population"
+    assert rows[0]["evidence_hash"]
+
+
+def test_json_record_extractor_handles_invalid_and_bounded_input():
+    assert extract_json_records("{invalid", "https://example.org/api") == []
+    assert extract_json_records("x" * 2_000_001, "https://example.org/api") == []
+
+
+def test_extracts_repeated_xml_elements_with_schema_and_provenance():
+    xml = """<countries>
+      <country code="SO"><name>Somalia</name><population>18</population><year>2025</year></country>
+      <country code="KE"><name>Kenya</name><population>55</population><year>2025</year></country>
+      <country code="UG"><name>Uganda</name><population>50</population><year>2025</year></country>
+    </countries>"""
+    rows = extract_xml_records(
+        xml, "https://example.org/countries.xml",
+        schema={"country_name": ["name"], "population_estimate": ["population"]},
+    )
+    assert len(rows) == 3
+    assert rows[0]["country_name"] == "Somalia"
+    assert rows[0]["population_estimate"] == "18"
+    assert rows[0]["code"] == "SO"
+    assert rows[0]["extraction_method"] == "xml_repeated_element"
+    assert rows[0]["source_url"] == "https://example.org/countries.xml"
+    assert rows[0]["evidence_hash"]
+
+
+def test_xml_rejects_malformed_and_entity_declarations():
+    assert extract_xml_records("<root><item></root>", "https://example.org/data.xml") == []
+    assert extract_xml_records(
+        '<!DOCTYPE root [<!ENTITY x "expanded">]><root><item>&x;</item><item>two</item></root>',
+        "https://example.org/data.xml",
+    ) == []
