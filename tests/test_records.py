@@ -311,3 +311,48 @@ def test_html_narrative_segments_keep_section_and_block_provenance():
     assert rows[0]["source_block"] == 4
     assert rows[0]["source_document_type"] == "html"
     assert rows[0]["review_status"] == "review_required"
+
+
+def test_markdown_narrative_records_preserve_full_source_line_range():
+    from webscout.records import extract_narrative_records
+
+    rows = extract_narrative_records(
+        [
+            {
+                "text": "Programme: Coastal Research Fellowship",
+                "source_section": "Funding",
+                "source_line": 10,
+                "source_line_end": 10,
+            },
+            {
+                "text": "Organization: Example Institute",
+                "source_section": "Funding",
+                "source_line": 11,
+                "source_line_end": 11,
+            },
+        ],
+        "https://example.org/funding.md",
+        schema={"title": ["programme"]},
+        document_type="markdown",
+    )
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Coastal Research Fellowship"
+    assert rows[0]["organization"] == "Example Institute"
+    assert rows[0]["source_section"] == "Funding"
+    assert rows[0]["source_line"] == 10
+    assert rows[0]["source_line_end"] == 11
+
+
+def test_markdown_narrative_candidates_do_not_cross_heading_sections():
+    from webscout.records import extract_narrative_records
+
+    rows = extract_narrative_records(
+        [
+            {"text": "Programme: Coastal Research Fellowship", "source_section": "Funding", "source_line": 3, "source_line_end": 3},
+            {"text": "Organization: Example Institute", "source_section": "Eligibility", "source_line": 8, "source_line_end": 8},
+        ],
+        "https://example.org/funding.md",
+        schema={"title": ["programme"]},
+        document_type="markdown",
+    )
+    assert rows == []
