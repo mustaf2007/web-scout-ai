@@ -1,4 +1,6 @@
 from collections import deque
+
+import pytest
 from webscout.crawler import Crawler
 from webscout.models import CrawlConfig, ExtractionPlan
 
@@ -240,9 +242,6 @@ class RobotsStatusClient:
                     self.text = ""
             return Robots(self.robots_status)
         return FakeResponse()
-
-
-import pytest
 
 
 @pytest.mark.parametrize("status_code", [400, 401, 403, 405, 429, 451, 500, 502, 503])
