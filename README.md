@@ -139,3 +139,22 @@ Tests use mocked HTTP responses and parser fixtures; they do not establish succe
 5. Generate the deterministic evidence-status brief. It reports collection and quality counts only; it does not infer GDP performance, produce policy recommendations or execute arbitrary narrative instructions from the research objective.
 
 Word counts are validated programmatically against the configured narrative limits. Numerical observation tables are separate from the narrative brief and are not included in its word count. The application does not silently truncate text to force compliance.
+
+
+## Universal repeated-record extraction
+
+The `webscout.records.extract_repeated_records` engine converts repeated HTML structures (article cards, catalogue entries, event listings, research outputs or vacancy cards) into generic records. It is not tied to one industry. It detects repeated sibling structures and preserves source URL, evidence excerpt, evidence hash and a stable record identifier.
+
+Example:
+
+```python
+from webscout.records import extract_repeated_records
+
+records = extract_repeated_records(
+    html,
+    "https://example.org/catalog",
+    schema={"closing_date": ["deadline", "apply by"]},
+)
+```
+
+This deterministic extractor is intentionally conservative. It does not claim to understand every page layout, execute JavaScript, or infer missing values. It complements the existing format-specific engines. Integration into the Streamlit workflow and browser-rendered end-to-end source tests remain follow-on work.
