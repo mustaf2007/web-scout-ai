@@ -13,6 +13,7 @@ from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
+from webscout.json_normalizer import normalize_json_payload
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -204,6 +205,17 @@ if records:
     st.markdown('<p class="ws-section-kicker">02 / Evidence and outputs</p>', unsafe_allow_html=True)
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
+    json_records = [record for record in records if record.get("document_type") == "json"]
+    json_normalizations = [
+        (record, normalize_json_payload(
+            record.get("json_data"),
+            record.get("source_url", ""),
+            retrieval_metadata=record.get("provenance", {}),
+        ))
+        for record in json_records
+    ]
+    for _json_source, normalized_result in json_normalizations:
+        observations.extend(normalized_result.get("statistical_observations", []))
     html_page_records = [record for record in records if record.get("document_type") == "html"]
     schema_for_run = st.session_state.get("record_schema", {})
     generic_records = []
@@ -584,13 +596,85 @@ if records:
     with tabs[8]:
         if json_records:
             api_summary = [
-                {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
-                for record in json_records
+                {
+                    "Source URL": source.get("source_url", ""),
+                    "Title": source.get("title", ""),
+                    "Raw items": source.get("item_count", 0),
+                    "Normalization": normalized.get("normalization_method", ""),
+                    "Normalized records": len(normalized.get("normalized_records", [])),
+                    "Statistical observations": len(normalized.get("statistical_observations", [])),
+                    "Missing values": normalized.get("missing_value_count", 0),
+                    "Pagination": (
+                        f"Page {normalized['pagination'].get('page')} of {normalized['pagination'].get('pages')}"
+                        if normalized.get("pagination", {}).get("page") is not None else "Not detected"
+                    ),
+                }
+                for source, normalized in json_normalizations
             ]
             st.dataframe(pd.DataFrame(api_summary), use_container_width=True, hide_index=True)
-            for index, record in enumerate(json_records, start=1):
-                with st.expander(f"JSON response {index}: {record.get('title') or record.get('source_url')}"):
+            for index, (record, normalized) in enumerate(json_normalizations, start=1):
+                with st.expander(f"JSON API {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
+                    st.markdown("**Normalization status**")
+                    st.write(f"{normalized.get('normalization_status')} · Method: {normalized.get('normalization_method')}")
+                    metadata = normalized.get("metadata") or {}
+                    if metadata:
+                        st.markdown("**Detected API metadata**")
+                        st.json(metadata)
+                    pagination = normalized.get("pagination") or {}
+                    if pagination:
+                        st.markdown("**Pagination**")
+                        st.json(pagination)
+                        if pagination.get("has_more") is True:
+                            st.warning(f"Additional API pages are available. Next page: {pagination.get('next_page')}. This run reports pagination but does not automatically request subsequent API pages.")
+                        elif pagination.get("has_more") is False:
+                            st.success("No additional API pages are reported by this response.")
+                    for warning in normalized.get("warnings", []):
+                        st.warning(warning)
+                    st.markdown("**Original JSON response**")
                     st.json(record.get("json_data"))
+                    normalized_rows = normalized.get("normalized_records", [])
+                    st.markdown(f"**Normalized records ({len(normalized_rows)})**")
+                    if normalized_rows:
+                        normalized_frame = pd.json_normalize(normalized_rows, sep=".")
+                        st.dataframe(normalized_frame, use_container_width=True, hide_index=True)
+                        a, b = st.columns(2)
+                        a.download_button(
+                            "Download normalized records (CSV)",
+                            normalized_frame.to_csv(index=False).encode("utf-8-sig"),
+                            f"webscout_json_records_{index}.csv",
+                            "text/csv",
+                            key=f"json_normalized_csv_{index}",
+                        )
+                        b.download_button(
+                            "Download normalized records (JSON)",
+                            json.dumps(normalized_rows, ensure_ascii=False, indent=2).encode("utf-8"),
+                            f"webscout_json_records_{index}.json",
+                            "application/json",
+                            key=f"json_normalized_json_{index}",
+                        )
+                    else:
+                        st.info("No repeated object collection was normalized. The original JSON remains available above.")
+                    observation_rows = normalized.get("statistical_observations", [])
+                    st.markdown(f"**Statistical observations ({len(observation_rows)})**")
+                    if observation_rows:
+                        observation_frame = pd.DataFrame(observation_rows)
+                        st.dataframe(observation_frame.drop(columns=["source_evidence"], errors="ignore"), use_container_width=True, hide_index=True)
+                        a, b = st.columns(2)
+                        a.download_button(
+                            "Download observations (CSV)",
+                            observation_frame.drop(columns=["source_evidence"], errors="ignore").to_csv(index=False).encode("utf-8-sig"),
+                            f"webscout_json_observations_{index}.csv",
+                            "text/csv",
+                            key=f"json_observations_csv_{index}",
+                        )
+                        b.download_button(
+                            "Download observations (JSON)",
+                            json.dumps(observation_rows, ensure_ascii=False, indent=2, default=str).encode("utf-8"),
+                            f"webscout_json_observations_{index}.json",
+                            "application/json",
+                            key=f"json_observations_json_{index}",
+                        )
+                    st.caption(f"Source evidence is retained per normalized record. Missing source values: {normalized.get('missing_value_count', 0)}.")
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
     with tabs[9]:
