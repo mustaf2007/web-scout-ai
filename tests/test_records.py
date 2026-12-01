@@ -1,4 +1,4 @@
-from webscout.records import extract_html_records, extract_jsonld_records, extract_repeated_records, extract_table_records
+from webscout.records import extract_html_records, extract_jsonld_records, extract_pdf_table_records, extract_repeated_records, extract_table_records
 
 HTML = """
 <html><body><main>
@@ -82,3 +82,31 @@ def test_combined_html_extractor_includes_multiple_record_formats():
     methods = {row["extraction_method"] for row in rows}
     assert "repeated_html_structure" in methods
     assert "html_table" in methods
+
+
+
+def test_extracts_generic_records_from_pdf_text_layer_tables_with_page_provenance():
+    tables = [
+        {"page": 4, "table_index": 1, "title": "Economic indicators",
+         "rows": [
+             ["Country", "GDP", "Year"],
+             ["Somalia", "12.4 billion", "2025"],
+             ["Kenya", "120 billion", "2025"],
+         ]}
+    ]
+    rows = extract_pdf_table_records(
+        tables,
+        "https://example.org/report.pdf",
+        schema={"economy_size": ["GDP"], "reference_year": ["Year"]},
+        document_title="Economic outlook",
+    )
+    assert len(rows) == 2
+    assert rows[0]["country"] == "Somalia"
+    assert rows[0]["economy_size"] == "12.4 billion"
+    assert rows[0]["reference_year"] == "2025"
+    assert rows[0]["source_page"] == 4
+    assert rows[0]["source_table_index"] == 1
+    assert rows[0]["source_document_title"] == "Economic outlook"
+    assert rows[0]["extraction_method"] == "pdf_table"
+    assert rows[0]["source_url"] == "https://example.org/report.pdf"
+    assert rows[0]["evidence_hash"]

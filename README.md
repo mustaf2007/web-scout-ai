@@ -183,3 +183,8 @@ The universal record workflow also recognizes two additional structured HTML pat
 - **JSON-LD arrays:** repeated objects in JSON-LD scripts, including objects inside `@graph`, become records.
 
 Each output retains source URL, evidence text/hash, a stable record identifier and an extraction-method label (`html_table` or `json_ld`). These deterministic parsers are bounded and conservative. They do not infer missing values, and nested JSON-LD relationships beyond shallow scalar fields are not fully normalized. Review the evidence before using results.
+
+
+### PDF text-layer table records
+
+The Universal records workflow can convert tables already extracted from PDF text layers into generic records. PDF page and table indices are retained alongside the document title, source URL and evidence hash. User-defined schema aliases are applied to table headers. This is separate from OCR-derived table candidates: OCR candidates remain review-only and are not automatically promoted to verified records. Complex merged cells, multi-row headers and irregular layouts may require manual review.
