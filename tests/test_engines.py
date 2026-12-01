@@ -133,3 +133,38 @@ def test_plain_text_extension_is_detected_without_mime_type():
     result = _extract(b"First paragraph\n\nSecond paragraph", "", "https://example.org/readme.txt")
     assert result["document_type"] == "txt"
     assert result["paragraphs"] == ["First paragraph", "Second paragraph"]
+
+
+def test_markdown_engine_extracts_sections_lists_and_line_provenance():
+    content = (
+        "# Funding opportunities\n\n"
+        "The programme supports **regional research**.\n\n"
+        "- Programme: Coastal Research Fellowship\n"
+        "- Organization: Example Institute\n\n"
+        "## Application\n"
+        "Deadline: [30 June 2027](https://example.org/deadline)\n\n"
+        "~~~text\n"
+        "Location: invented in code sample\n"
+        "~~~\n"
+    ).encode("utf-8")
+    result = _extract(content, "text/markdown; charset=utf-8", "https://example.org/opportunities.md")
+    assert result["document_type"] == "markdown"
+    assert result["extraction_method"] == "markdown"
+    assert result["narrative_segments"][0]["source_section"] == "Funding opportunities"
+    assert result["narrative_segments"][0]["text"] == "The programme supports regional research."
+    assert result["narrative_segments"][1]["text"] == "Programme: Coastal Research Fellowship"
+    assert result["narrative_segments"][1]["source_line"] == 5
+    assert result["narrative_segments"][3]["source_section"] == "Application"
+    assert result["narrative_segments"][3]["text"] == "Deadline: 30 June 2027"
+    assert all("invented in code sample" not in item["text"] for item in result["narrative_segments"])
+    assert result["provenance"]["source_url"] == "https://example.org/opportunities.md"
+
+
+def test_markdown_extension_routes_without_mime_and_parses_table_rows():
+    result = _extract(
+        b"# Indicators\n\n| Country | GDP growth |\n|---|---|\n| Somalia | 3.1% |",
+        "",
+        "https://example.org/indicators.markdown",
+    )
+    assert result["document_type"] == "markdown"
+    assert any("Somalia | 3.1%" in item["text"] for item in result["narrative_segments"])
