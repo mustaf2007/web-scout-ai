@@ -167,7 +167,7 @@ class Crawler:
         client = self._client or httpx.Client(
             headers={
                 "User-Agent": USER_AGENT,
-                "Accept": "text/html,application/xhtml+xml,application/pdf,application/rss+xml,application/atom+xml,application/xml,image/png,image/jpeg,image/tiff",
+                "Accept": "text/html,application/xhtml+xml,application/pdf,text/plain,text/markdown,text/x-markdown,application/markdown,application/rss+xml,application/atom+xml,application/xml,image/png,image/jpeg,image/tiff",
             },
             timeout=self.config.timeout_seconds,
             follow_redirects=False,
