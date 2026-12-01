@@ -11,7 +11,7 @@ from webscout.models import CrawlConfig
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
-from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records
+from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -273,6 +273,27 @@ if records:
             document_type=document_type,
             max_records=2000 - len(generic_records),
         ))
+    structured_documents = [record for record in records if record.get("document_type") in {"json", "xml"}]
+    for document in structured_documents:
+        if len(generic_records) >= 2000:
+            break
+        document_type = document.get("document_type", "")
+        remaining = 2000 - len(generic_records)
+        if document_type == "json":
+            extracted = extract_json_records(
+                document.get("json_data"),
+                document.get("source_url", ""),
+                schema=schema_for_run,
+                max_records=remaining,
+            )
+        else:
+            extracted = extract_xml_records(
+                document.get("text", ""),
+                document.get("source_url", ""),
+                schema=schema_for_run,
+                max_records=remaining,
+            )
+        generic_records.extend(extracted)
     generic_records = generic_records[:2000]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     image_records = [record for record in records if record.get("document_type") == "image"]

@@ -193,3 +193,8 @@ The Universal records workflow can convert tables already extracted from PDF tex
 ### CSV, Excel and Office table records
 
 The Universal records workflow maps explicit tabular rows from CSV files, Excel worksheets, Word tables and PowerPoint slide tables to the user-defined schema. Workbook sheet names and presentation slide numbers are retained where available, together with source URL, evidence excerpt/hash and record identifier. This increment does not infer records from free-form paragraphs, charts or slide prose; those require separate semantic extraction and review. Irregular or merged tables should be checked against the original document.
+
+
+### JSON and XML repeated records
+
+The Universal records workflow also extracts repeated object arrays from public JSON/API responses and repeated sibling elements from XML documents. User-defined schema aliases are mapped to extracted fields, while source URLs, evidence excerpts/hashes, stable record identifiers and extraction-method labels are retained. JSON/XML inputs are bounded to 2 MB and at most 2,000 examined objects/elements per document. XML DTD/entity declarations are rejected. Single standalone JSON/XML objects are not automatically treated as repeated datasets; only repeated structures are promoted.
