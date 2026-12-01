@@ -615,6 +615,23 @@ def extract_narrative_records(
                         values[field] = value
                         matched_lines.append(line)
                     break
+            else:
+                # Preserve the custom schema field name when a user explicitly
+                # defines the same label as an alias (e.g. deadline -> closing_date).
+                for field, names in (schema or {}).items():
+                    for alias in names:
+                        match = re.match(
+                            rf"(?i)^{re.escape(_normalise(str(alias)).strip())}\s*[:：–—-]\s*(.+)$",
+                            line,
+                        )
+                        if match:
+                            value = match.group(1).strip()[:2000]
+                            if value and field not in values:
+                                values[field] = value
+                                matched_lines.append(line)
+                            break
+                    if field in values:
+                        break
         return values, matched_lines
 
     candidates: list[dict] = []
