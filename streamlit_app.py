@@ -11,6 +11,7 @@ from webscout.models import CrawlConfig
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
+from webscout.records import extract_repeated_records
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -140,6 +141,33 @@ with st.container(border=True):
     with st.expander("Advanced extraction settings"):
         selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
         selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
+    with st.expander("Universal record schema", expanded=True):
+        st.write("Define fields for repeated items using field_name: alias one, alias two. Leave blank to use built-in fields.")
+        schema_text = st.text_area("Custom fields and label aliases", value="", height=100, placeholder="closing_date: deadline, apply by\\nsector: sector, industry\\nannual_value: GDP, gross domestic product")
+        min_records = st.number_input("Minimum repeated items", min_value=2, max_value=10, value=2)
+        max_records = st.number_input("Maximum extracted items per page", min_value=1, max_value=500, value=200)
+
+def parse_record_schema(raw: str) -> dict[str, list[str]]:
+    schema: dict[str, list[str]] = {}
+    for line_number, line in enumerate(raw.splitlines(), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" not in line:
+            raise ValueError(f"Schema line {line_number} must use field_name: alias one, alias two.")
+        field, aliases_raw = line.split(":", 1)
+        field = field.strip()
+        aliases = [part.strip() for part in aliases_raw.split(",") if part.strip()]
+        if not field or not field[0].isalpha() or not field.replace("_", "").isalnum():
+            raise ValueError(f"Schema line {line_number} has an invalid field name.")
+        if not aliases or len(aliases) > 20 or len(field) > 60 or any(len(alias) > 100 for alias in aliases):
+            raise ValueError(f"Schema line {line_number} has invalid or oversized aliases.")
+        if field in schema:
+            raise ValueError(f"Schema field {field!r} is repeated.")
+        schema[field] = aliases
+        if len(schema) > 30:
+            raise ValueError("Use no more than 30 custom fields.")
+    return schema
 
 if st.button("Start collection", type="primary", use_container_width=True):
     urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
@@ -152,6 +180,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
     else:
         try:
             selectors = json.loads(selectors_raw or "{}")
+            record_schema = parse_record_schema(schema_text)
             if not isinstance(selectors, dict) or len(selectors) > 20 or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 60 and len(v) <= 250 for k, v in selectors.items()):
                 raise ValueError("CSS selectors must be a JSON object with at most 20 short field names and selectors.")
             if "HF_TOKEN" in st.secrets and st.secrets["HF_TOKEN"]:
@@ -182,6 +211,9 @@ if st.button("Start collection", type="primary", use_container_width=True):
             st.session_state["logs"] = crawler.logs
             st.session_state["planner_status"] = planner_status
             st.session_state["plan"] = plan.model_dump()
+            st.session_state["record_schema"] = record_schema
+            st.session_state["min_repeated_records"] = int(min_records)
+            st.session_state["max_repeated_records"] = int(max_records)
         except Exception as exc:
             st.error(f"Could not start collection: {exc}")
 
@@ -191,6 +223,19 @@ if records:
     st.markdown('<p class="ws-section-kicker">02 / Evidence and outputs</p>', unsafe_allow_html=True)
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
+    html_page_records = [record for record in records if record.get("document_type") == "html"]
+    schema_for_run = st.session_state.get("record_schema", {})
+    generic_records = []
+    for page in html_page_records:
+        html_source = page.get("_rendered_html") or page.get("_source_html") or ""
+        generic_records.extend(extract_repeated_records(
+            html_source,
+            page.get("source_url", ""),
+            schema=schema_for_run,
+            min_records=st.session_state.get("min_repeated_records", 2),
+            max_records=st.session_state.get("max_repeated_records", 200),
+        ))
+    generic_records = generic_records[:2000]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     image_records = [record for record in records if record.get("document_type") == "image"]
     ocr_table_candidates = [
@@ -237,14 +282,26 @@ if records:
         st.warning("Some resources returned HTTP 406. Use a documented public format, official download or API where available.")
     if any("Rate Limited" in entry or "HTTP 429" in entry for entry in logs):
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
-    tabs = st.tabs(["Collected pages & documents", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs", "Images & OCR"])
+    tabs = st.tabs(["Collected pages & documents", "Universal records", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs", "Images & OCR"])
     with tabs[0]:
-        df = pd.DataFrame(records)
+        df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html"], errors="ignore")
         st.dataframe(df, use_container_width=True, hide_index=True)
         a, b = st.columns(2)
         a.download_button("Download all records (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
         b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
+        st.markdown("#### Generic repeated records")
+        st.caption("Separate from statistical observations. Deterministic extraction currently targets repeated HTML card/list structures. Verify each field against its evidence.")
+        if generic_records:
+            generic_df = pd.DataFrame(generic_records)
+            st.metric("Repeated items extracted", len(generic_df))
+            st.dataframe(generic_df, use_container_width=True, hide_index=True)
+            st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
+            st.download_button("Download universal records (JSON)", json.dumps(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
+        else:
+            st.info("No repeated HTML card/list structures were detected. Try a page that visibly contains at least two similar items.")
+
+    with tabs[2]:
         if observations:
             st.markdown("#### Observation review")
             st.caption("Review decisions and corrections are session-only. Original extracted fields remain read-only; edit reviewed_* fields to preserve a before/after comparison.")
@@ -333,7 +390,7 @@ if records:
             )
         else:
             st.info("No year-aligned numeric observations were detected. Tables without explicit year headers are retained as source tables but are not converted into time-series observations.")
-    with tabs[2]:
+    with tabs[3]:
         if pdf_records:
             pdf_summary = [{key: record.get(key) for key in ["title", "source_url", "page_count", "pdf_pages_with_text", "pdf_ocr_page_count", "pdf_ocr_status"]} for record in pdf_records]
             st.dataframe(pd.DataFrame(pdf_summary), use_container_width=True, hide_index=True)
@@ -372,7 +429,7 @@ if records:
                     st.text(record.get("text", "")[:12000] or "No extractable text; this may be a scanned/image-only PDF.")
         else:
             st.info("No PDF documents were collected in this run.")
-    with tabs[3]:
+    with tabs[4]:
         office_count = len(spreadsheet_records) + len(word_records) + len(presentation_records)
         if office_count:
             for index, record in enumerate(spreadsheet_records, start=1):
@@ -400,7 +457,7 @@ if records:
                                 st.dataframe(pd.DataFrame(element.get("table", [])), use_container_width=True, hide_index=True)
         else:
             st.info("No Excel, Word or PowerPoint documents were collected in this run.")
-    with tabs[4]:
+    with tabs[5]:
         if csv_records:
             for index, record in enumerate(csv_records, start=1):
                 with st.expander(f"CSV {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
@@ -409,7 +466,7 @@ if records:
                     st.dataframe(pd.DataFrame(table), use_container_width=True, hide_index=True)
         else:
             st.info("No CSV datasets were collected in this run.")
-    with tabs[5]:
+    with tabs[6]:
         if xml_records:
             st.dataframe(pd.DataFrame([
                 {
@@ -431,7 +488,7 @@ if records:
                     st.text(record.get("text", "") or "No text content was extracted.")
         else:
             st.info("No generic XML documents were collected in this run.")
-    with tabs[6]:
+    with tabs[7]:
         if feed_records:
             feed_summary = [
                 {"Feed title": record.get("title", ""), "Source URL": record.get("source_url", ""), "Entries": record.get("entry_count", 0)}
@@ -443,7 +500,7 @@ if records:
                     st.dataframe(pd.DataFrame(record.get("feed_entries", [])), use_container_width=True, hide_index=True)
         else:
             st.info("No publicly advertised RSS or Atom feeds were collected.")
-    with tabs[7]:
+    with tabs[8]:
         if json_records:
             api_summary = [
                 {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
@@ -455,7 +512,7 @@ if records:
                     st.json(record.get("json_data"))
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
-    with tabs[8]:
+    with tabs[9]:
         st.code("\n".join(st.session_state.get("logs", [])) or "No log entries")
 elif "records" in st.session_state:
     st.info("The run completed but no pages or documents were collected. Check the URL, network response and crawler logs.")
@@ -469,7 +526,7 @@ st.divider()
 st.markdown('<div style="padding:1rem 0;border-top:1px solid var(--ws-border);margin-top:1.5rem;color:var(--ws-muted);font-size:.78rem"><strong style="color:var(--ws-text)">WebScout AI</strong> &nbsp;·&nbsp; Public-web collection only &nbsp;·&nbsp; Respect site terms, robots directives and rate limits. Do not use for confidential or regulated data.</div>', unsafe_allow_html=True)
 
 if records:
-    with tabs[9]:
+    with tabs[10]:
         if image_records:
             for index, record in enumerate(image_records, start=1):
                 with st.expander(f"Image {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
