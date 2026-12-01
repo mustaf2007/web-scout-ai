@@ -548,3 +548,34 @@ def test_crawler_skips_oversized_stream_before_document_parser(monkeypatch):
     assert records == []
     assert all(response.closed for response in client.responses)
     assert any("Skipped oversized response after reading more than 10000 bytes" in item for item in crawler.logs)
+
+
+
+def test_streamed_decoded_response_removes_wire_encoding_headers():
+    import httpx
+
+    class StreamResponse:
+        status_code = 200
+        headers = {"content-encoding": "gzip", "content-length": "999"}
+        request = httpx.Request("GET", "https://example.com/robots.txt")
+        closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            # httpx iter_bytes yields already-decoded body bytes.
+            yield b"User-agent: *\nAllow: /"
+
+    streamed = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return streamed
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    response = crawler._bounded_get("https://example.com/robots.txt", timeout=5, max_bytes=100)
+    assert response.text == "User-agent: *\nAllow: /"
+    assert "content-encoding" not in response.headers
+    assert "content-length" not in response.headers
+    assert streamed.closed is True
