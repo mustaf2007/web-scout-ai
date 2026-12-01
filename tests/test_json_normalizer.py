@@ -176,3 +176,26 @@ def test_existing_json_engine_and_generic_array_extractor_remain_compatible():
     assert extracted["document_type"] == "json"
     assert extracted["json_data"] == payload
     assert len(extract_json_records(payload, "https://example.org/items.json")) == 2
+
+
+
+def test_generic_api_metadata_and_pagination_are_detected():
+    payload = {
+        "meta": {"page": 1, "total_pages": 3, "limit": 20, "total_count": 50},
+        "results": [{"name": "A"}, {"name": "B"}],
+    }
+    result = normalize_json_payload(payload, "https://example.org/api")
+    assert result["metadata"]["total_pages"] == 3
+    assert result["pagination"]["has_more"] is True
+    assert result["pagination"]["next_page"] == 2
+    assert result["pagination"]["total"] == 50
+
+
+def test_missing_world_bank_identifier_fields_are_flagged_and_retained():
+    row = {"date": "2022", "value": 3.1, "unit": "%", "indicator": {}, "country": {}}
+    result = normalize_json_payload(wb_payload([row]), WB_URL)
+    observation = result["statistical_observations"][0]
+    assert observation["indicator"] == "Unknown indicator"
+    assert observation["country"] == "Unknown country"
+    assert any("Indicator identifier is missing" in item for item in observation["quality_warnings"])
+    assert any("Country identifier is missing" in item for item in observation["quality_warnings"])
