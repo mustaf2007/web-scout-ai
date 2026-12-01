@@ -226,3 +226,14 @@ def test_duplicate_observations_across_pages_are_flagged_without_dropping_rows()
     assert len(combined) == 2
     assert any("across collected API pages" in warning for warning in combined[1]["quality_warnings"])
     assert combined[0]["quality_warnings"] == first["quality_warnings"]
+
+
+
+def test_world_bank_source_provider_and_update_metadata_are_preserved():
+    result = normalize_json_payload(wb_payload(), WB_URL)
+    row = result["statistical_observations"][0]
+    assert row["source_provider"] == "World Bank"
+    assert row["source_database_id"] == "2"
+    assert row["source_last_updated"] == "2026-10-15"
+    assert row["source_api_page"] == 1
+    assert row["source_api_pages"] == 2
