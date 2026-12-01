@@ -64,16 +64,17 @@ class Crawler:
                         "The host is paused because permission could not be verified; this response does not establish "
                         "an explicit Disallow rule, and WebScout will not attempt to bypass the restriction."
                     )
-                elif response.status_code in (404, 410) or 400 <= response.status_code < 500:
-                    # A missing robots file (or ordinary unavailable 4xx response) is
-                    # not a robots prohibition. The target URL is still checked separately.
+                elif response.status_code in (404, 410):
+                    # Only an explicitly missing robots resource is treated as having
+                    # no published rules. Other 4xx/5xx responses do not establish
+                    # permission, so the host remains paused.
                     parser.parse(["User-agent: *", "Allow: /"])
                 else:
-                    # Robots unavailable due to server/network failure: fail closed.
+                    # Any other unavailable or ambiguous robots response fails closed.
                     parser.parse(["User-agent: *", "Disallow: /"])
                     self.logs.append(
-                        f"Could not verify robots.txt for {origin}; requests to this host "
-                        "are paused for safety."
+                        f"Could not verify robots.txt for {origin} "
+                        f"(HTTP {response.status_code}); requests to this host are paused for safety."
                     )
             except Exception as exc:
                 parser.parse(["User-agent: *", "Disallow: /"])
