@@ -615,7 +615,7 @@ def extract_narrative_records(
                         values[field] = value
                         matched_lines.append(line)
                     break
-            # Map aliases a second time to the user's declared field names.
+            # User-defined aliases take precedence over built-in aliases.
             for field, names in (schema or {}).items():
                 for alias in names:
                     match = re.match(
@@ -624,7 +624,7 @@ def extract_narrative_records(
                     )
                     if match:
                         value = match.group(1).strip()[:2000]
-                        if value and field not in values:
+                        if value:
                             values[field] = value
                             matched_lines.append(line)
                         break
