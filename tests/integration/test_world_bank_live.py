@@ -5,6 +5,8 @@ These tests use public endpoints and are intentionally excluded from routine CI.
 """
 import os
 import time
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
 
 import httpx
 import pytest
@@ -26,8 +28,21 @@ ENDPOINTS = [
 
 @pytest.mark.parametrize("url", ENDPOINTS)
 def test_live_world_bank_indicator_endpoint_normalizes(url):
+    user_agent = "WebScoutAI"
+    robots_url = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}/robots.txt"
+    robots_response = httpx.get(robots_url, timeout=20, follow_redirects=False, headers={"User-Agent": user_agent})
+    if robots_response.status_code in {404, 410}:
+        pass
+    elif robots_response.status_code == 200:
+        parser = RobotFileParser()
+        parser.set_url(robots_url)
+        parser.parse(robots_response.text.splitlines())
+        if not parser.can_fetch(user_agent, url):
+            pytest.skip("World Bank robots.txt disallows this endpoint")
+    else:
+        pytest.skip(f"Cannot verify robots policy (HTTP {robots_response.status_code}); fail closed")
     time.sleep(1)
-    response = httpx.get(url, timeout=30, follow_redirects=False, headers={"User-Agent": "WebScoutAI/1.0 (public research)"})
+    response = httpx.get(url, timeout=30, follow_redirects=False, headers={"User-Agent": f"{user_agent}/1.0 (public research)"})
     response.raise_for_status()
     payload = response.json()
     result = normalize_json_payload(payload, url, retrieval_metadata={
