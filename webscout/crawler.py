@@ -86,9 +86,16 @@ class Crawler:
                     chunks.append(chunk)
                     buffered += len(chunk)
                 body = b"".join(chunks)
+                # iter_bytes() yields decoded content. Remove wire-encoding and
+                # transfer headers before constructing the buffered response, or
+                # httpx may try to decompress the already-decoded bytes a second time.
+                decoded_headers = {
+                    key: value for key, value in response.headers.items()
+                    if key.lower() not in {"content-encoding", "content-length", "transfer-encoding"}
+                }
                 result = httpx.Response(
                     status_code=response.status_code,
-                    headers=response.headers,
+                    headers=decoded_headers,
                     content=body,
                     request=response.request,
                 )
@@ -102,9 +109,13 @@ class Crawler:
         content = getattr(response, "content", b"")
         if len(content) <= limit:
             return response
+        safe_headers = {
+            key: value for key, value in response.headers.items()
+            if key.lower() not in {"content-encoding", "content-length", "transfer-encoding"}
+        }
         result = httpx.Response(
             status_code=response.status_code,
-            headers=response.headers,
+            headers=safe_headers,
             content=content[:limit],
             request=httpx.Request("GET", url),
         )
