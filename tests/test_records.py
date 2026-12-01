@@ -1,4 +1,4 @@
-from webscout.records import extract_html_records, extract_jsonld_records, extract_pdf_table_records, extract_repeated_records, extract_table_records
+from webscout.records import extract_html_records, extract_jsonld_records, extract_office_table_records, extract_pdf_table_records, extract_repeated_records, extract_table_records
 
 HTML = """
 <html><body><main>
@@ -110,3 +110,46 @@ def test_extracts_generic_records_from_pdf_text_layer_tables_with_page_provenanc
     assert rows[0]["extraction_method"] == "pdf_table"
     assert rows[0]["source_url"] == "https://example.org/report.pdf"
     assert rows[0]["evidence_hash"]
+
+
+
+def test_extracts_schema_records_from_csv_and_excel_sheets():
+    tables = [
+        {"rows": [["Country", "Population"], ["Somalia", "18 million"], ["Kenya", "55 million"]]},
+        {"rows": [["Country", "Population"], ["Uganda", "50 million"], ["Rwanda", "14 million"]],
+         "sheet_name": "East Africa"},
+    ]
+    rows = extract_office_table_records(
+        tables, "https://example.org/data.xlsx",
+        schema={"population_estimate": ["Population"]},
+        document_title="Population workbook", document_type="xlsx",
+    )
+    assert len(rows) == 4
+    assert rows[0]["country"] == "Somalia"
+    assert rows[0]["population_estimate"] == "18 million"
+    assert rows[2]["country"] == "Uganda"
+    assert rows[2]["source_sheet"] == "East Africa"
+    assert rows[0]["extraction_method"] == "xlsx_table"
+    assert rows[0]["source_url"] == "https://example.org/data.xlsx"
+    assert rows[0]["evidence_hash"]
+
+
+def test_extracts_word_and_powerpoint_table_records_with_location():
+    tables = [
+        {"rows": [["Indicator", "Value"], ["GDP growth", "3.1%"], ["Inflation", "5.2%"]]},
+        {"rows": [["Sector", "Share"], ["Agriculture", "65%"], ["Industry", "10%"]],
+         "slide_number": 4},
+    ]
+    word_rows = extract_office_table_records(
+        tables[:1], "https://example.org/report.docx",
+        document_title="Report", document_type="docx",
+    )
+    slide_rows = extract_office_table_records(
+        tables[1:], "https://example.org/briefing.pptx",
+        document_title="Briefing", document_type="pptx",
+    )
+    assert word_rows[0]["indicator"] == "GDP growth"
+    assert word_rows[0]["extraction_method"] == "docx_table"
+    assert slide_rows[0]["sector"] == "Agriculture"
+    assert slide_rows[0]["source_slide"] == 4
+    assert slide_rows[0]["extraction_method"] == "pptx_table"
