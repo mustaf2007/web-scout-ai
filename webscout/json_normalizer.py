@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import Counter
 from typing import Any, Mapping
@@ -75,6 +76,8 @@ def _as_number(value: Any) -> float | int | None:
         try:
             number = float(raw)
         except ValueError:
+            return None
+        if not math.isfinite(number):
             return None
         return int(number) if number.is_integer() else number
     return None
@@ -216,9 +219,9 @@ def _world_bank_observations(
             "source_evidence": item,
             "evidence": evidence_text,
             "evidence_hash": evidence_hash,
-            "quality_status": "incomplete" if year is None or raw_value is None else "needs_review",
+            "quality_status": "incomplete" if year is None or raw_value is None or not indicator_code or not country_code else "needs_review",
             "quality_warnings": row_warnings + (
-                ["Unit is not supplied by the source record"] if not item.get("unit") else []
+                ["Unit field is not supplied by the source record"] if "unit" not in item or item.get("unit") is None else []
             ),
             "extraction_method": "world_bank_api",
             "pagination": _pagination(metadata, source_url),
