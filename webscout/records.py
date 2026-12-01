@@ -51,20 +51,32 @@ def _field_value(node: Tag, field: str, aliases: Sequence[str], page_url: str) -
             href = str(anchor.get("href", "")).strip()
             if href and not href.startswith(("javascript:", "mailto:", "tel:")):
                 return urljoin(page_url, href)
+
+    # Inspect individual visible elements so labels remain detectable even
+    # when the DOM separates each label/value pair into its own paragraph.
+    for element in node.find_all(["p", "li", "dt", "dd", "span", "div", "td", "th"]):
+        value_text = _normalise(element.get_text(" ", strip=True))
+        if not value_text:
+            continue
+        for alias in aliases:
+            match = re.match(
+                rf"(?i)^{re.escape(alias)}\s*[:：–—-]\s*(.+)$",
+                value_text,
+            )
+            if match:
+                return match.group(1).strip()[:2000]
+
+    # Also support semantic labels attached to elements.
     for tag in node.find_all(True):
         for attr in ("aria-label", "data-label", "title"):
             value = tag.get(attr)
-            if isinstance(value, str) and any(alias in value.lower() for alias in aliases):
-                candidate = _normalise(tag.get_text(" ", strip=True)) or value.strip()
-                if candidate:
-                    return candidate[:2000]
-    text = _normalise(node.get_text(" ", strip=True))
-    for alias in aliases:
-        match = re.search(rf"(?i)(?:^|[|•;]\s*){re.escape(alias)}\s*[:–—-]\s*([^|•;]+)", text)
-        if match:
-            return match.group(1).strip()[:2000]
+            if isinstance(value, str):
+                for alias in aliases:
+                    if value.strip().lower().startswith(alias.lower()):
+                        candidate = _normalise(tag.get_text(" ", strip=True))
+                        if candidate and candidate.lower() != value.strip().lower():
+                            return candidate[:2000]
     return ""
-
 def _record_from_node(node: Tag, page_url: str, schema: Mapping[str, Sequence[str]]) -> dict:
     headings = node.find_all(["h1", "h2", "h3", "h4"])
     title = _normalise(headings[0].get_text(" ", strip=True)) if headings else ""
