@@ -126,7 +126,7 @@ Opt-in live smoke tests for the three Somalia World Bank indicators are availabl
 
     WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q tests/integration
 
-Routine CI uses deterministic fixtures and skips live network tests. A passing fixture suite does not certify current external API availability or the correctness of every public API schema.
+Routine CI uses deterministic fixtures and skips live network tests. To run the live endpoint checks locally, set `WEBSCOUT_LIVE_API_TESTS=1` and run `python -m pytest -q tests/integration`. A passing fixture suite does not certify current external API availability or the correctness of every public API schema.
 
 ## Safety and responsible use
 
