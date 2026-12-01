@@ -452,3 +452,119 @@ def extract_office_table_records(
             if len(output) >= max_records:
                 return output
     return output
+
+
+
+def _json_record_candidates(value: object, *, depth: int = 0):
+    """Yield bounded repeated object arrays from arbitrary JSON payloads."""
+    if depth > 10:
+        return
+    if isinstance(value, list):
+        objects = [item for item in value if isinstance(item, dict)]
+        if len(objects) >= 2:
+            yield from objects
+        for item in value:
+            yield from _json_record_candidates(item, depth=depth + 1)
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from _json_record_candidates(child, depth=depth + 1)
+
+
+def extract_json_records(
+    payload: object,
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    max_records: int = 500,
+) -> list[dict]:
+    """Extract repeated object arrays from JSON/API payloads with provenance."""
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    if isinstance(payload, str):
+        if len(payload.encode("utf-8")) > 2_000_000:
+            return []
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError):
+            return []
+    output: list[dict] = []
+    seen: set[str] = set()
+    examined = 0
+    for item in _json_record_candidates(payload):
+        examined += 1
+        if examined > 2000:
+            break
+        values = _jsonld_scalar_fields(item)
+        if not values:
+            continue
+        mapped = _map_structured_fields(values, schema or {})
+        evidence = json.dumps(item, ensure_ascii=False, sort_keys=True, default=str)
+        record = _attach_provenance(mapped, source_url, evidence, "json_array")
+        if record["evidence_hash"] in seen:
+            continue
+        seen.add(record["evidence_hash"])
+        output.append(record)
+        if len(output) >= max_records:
+            break
+    return output
+
+
+def extract_xml_records(
+    xml_text: str,
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    max_records: int = 500,
+) -> list[dict]:
+    """Extract repeated XML sibling elements as schema-mapped records.
+
+    DTD/entity declarations are rejected; this is a bounded public-document
+    parser, not an XML entity resolver.
+    """
+    import xml.etree.ElementTree as ET
+
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    if not isinstance(xml_text, str) or len(xml_text.encode("utf-8")) > 2_000_000:
+        return []
+    if re.search(r"<!\s*(DOCTYPE|ENTITY)", xml_text, flags=re.I):
+        return []
+    try:
+        root = ET.fromstring(xml_text)
+    except (ET.ParseError, ValueError):
+        return []
+
+    output: list[dict] = []
+    seen: set[str] = set()
+    examined = 0
+    parents = [root, *list(root.iter())[:2000]]
+    for parent in parents:
+        groups: dict[str, list] = defaultdict(list)
+        for child in list(parent):
+            groups[child.tag].append(child)
+        for siblings in groups.values():
+            if len(siblings) < 2:
+                continue
+            for element in siblings:
+                examined += 1
+                if examined > 2000:
+                    return output
+                values: dict[str, object] = dict(element.attrib)
+                for child in list(element)[:100]:
+                    if len(child) == 0 and child.text and child.text.strip():
+                        values[str(child.tag).split("}")[-1]] = child.text.strip()[:2000]
+                if element.text and element.text.strip() and not values:
+                    values["text"] = element.text.strip()[:2000]
+                if not values:
+                    continue
+                values = {str(key).split("}")[-1]: value for key, value in values.items()}
+                mapped = _map_structured_fields(values, schema or {})
+                evidence = ET.tostring(element, encoding="unicode")[:4000]
+                record = _attach_provenance(mapped, source_url, evidence, "xml_repeated_element")
+                if record["evidence_hash"] in seen:
+                    continue
+                seen.add(record["evidence_hash"])
+                output.append(record)
+                if len(output) >= max_records:
+                    return output
+    return output
