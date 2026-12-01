@@ -1,4 +1,4 @@
-from webscout.records import extract_repeated_records
+from webscout.records import extract_html_records, extract_jsonld_records, extract_repeated_records, extract_table_records
 
 HTML = """
 <html><body><main>
@@ -31,3 +31,54 @@ def test_enforces_safe_limits():
     with pytest.raises(ValueError):
         extract_repeated_records(HTML, "https://example.org", min_records=1)
     assert len(extract_repeated_records(HTML, "https://example.org", max_records=2)) == 2
+
+
+def test_extracts_records_from_html_data_table_with_schema():
+    html = """
+    <table><caption>Regional indicators</caption>
+    <tr><th>Country</th><th>GDP (USD)</th><th>Year</th></tr>
+    <tr><td>Somalia</td><td>12.4 billion</td><td>2025</td></tr>
+    <tr><td>Kenya</td><td>120 billion</td><td>2025</td></tr>
+    </table>
+    """
+    rows = extract_table_records(html, "https://example.org/data",
+                                 schema={"economy_size": ["GDP (USD)"], "reference_year": ["Year"]})
+    assert len(rows) == 2
+    assert rows[0]["country"] == "Somalia"
+    assert rows[0]["economy_size"] == "12.4 billion"
+    assert rows[0]["reference_year"] == "2025"
+    assert rows[0]["extraction_method"] == "html_table"
+    assert rows[0]["evidence_hash"]
+
+
+def test_extracts_jsonld_object_arrays_and_maps_schema_aliases():
+    html = """
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"Organization","name":"Green Lab","url":"https://example.org/green","areaServed":"Africa"},
+      {"@type":"Organization","name":"Food Lab","url":"https://example.org/food","areaServed":"East Africa"}
+    ]}
+    </script>
+    """
+    rows = extract_jsonld_records(html, "https://example.org/catalog",
+                                  schema={"operating_region": ["areaServed"]})
+    assert len(rows) == 2
+    assert rows[0]["title"] == "Green Lab"
+    assert rows[0]["url"] == "https://example.org/green"
+    assert rows[0]["operating_region"] == "Africa"
+    assert rows[0]["extraction_method"] == "json_ld"
+
+
+def test_combined_html_extractor_includes_multiple_record_formats():
+    html = """
+    <main>
+      <article class="card"><h2>Item A</h2><p>Details for item A are sufficiently long to be included.</p></article>
+      <article class="card"><h2>Item B</h2><p>Details for item B are sufficiently long to be included.</p></article>
+      <table><tr><th>Country</th><th>Population</th></tr>
+      <tr><td>Somalia</td><td>18 million</td></tr><tr><td>Kenya</td><td>55 million</td></tr></table>
+    </main>
+    """
+    rows = extract_html_records(html, "https://example.org")
+    methods = {row["extraction_method"] for row in rows}
+    assert "repeated_html_structure" in methods
+    assert "html_table" in methods
