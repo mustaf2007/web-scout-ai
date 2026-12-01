@@ -118,8 +118,8 @@ def test_png_response_routes_to_image_extractor():
 
 def test_plain_text_engine_extracts_paragraphs_and_locations():
     content = (
-        "Programme: Coastal Research Fellowship\\nOrganization: Example Institute\\n\\n"
-        "Deadline: 30 June 2027\\nLocation: Mogadishu\\n"
+        "Programme: Coastal Research Fellowship\nOrganization: Example Institute\n\n"
+        "Deadline: 30 June 2027\nLocation: Mogadishu\n"
     ).encode("utf-8")
     result = _extract(content, "text/plain; charset=utf-8", "https://example.org/notice.txt")
     assert result["document_type"] == "txt"
@@ -130,6 +130,6 @@ def test_plain_text_engine_extracts_paragraphs_and_locations():
 
 
 def test_plain_text_extension_is_detected_without_mime_type():
-    result = _extract(b"First paragraph\\n\\nSecond paragraph", "", "https://example.org/readme.txt")
+    result = _extract(b"First paragraph\n\nSecond paragraph", "", "https://example.org/readme.txt")
     assert result["document_type"] == "txt"
     assert result["paragraphs"] == ["First paragraph", "Second paragraph"]
