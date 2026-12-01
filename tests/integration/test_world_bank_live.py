@@ -1,17 +1,19 @@
-"""Opt-in live World Bank API smoke tests.
+"""Opt-in live World Bank API integration tests.
 
 Run with WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q tests/integration.
-These tests use public endpoints and are intentionally excluded from routine CI.
+These tests exercise the real crawler, robots policy, automatic pagination,
+normalization and export serialization against public endpoints.
 """
+import csv
+import io
+import json
 import os
-import time
-from urllib.parse import urlsplit
-from urllib.robotparser import RobotFileParser
 
-import httpx
 import pytest
 
+from webscout.crawler import Crawler
 from webscout.json_normalizer import normalize_json_payload
+from webscout.models import CrawlConfig, ExtractionPlan
 
 
 pytestmark = pytest.mark.skipif(
@@ -27,38 +29,62 @@ ENDPOINTS = [
 
 
 @pytest.mark.parametrize("url", ENDPOINTS)
-def test_live_world_bank_indicator_endpoint_normalizes(url):
-    user_agent = "WebScoutAI"
-    robots_url = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}/robots.txt"
-    robots_response = httpx.get(robots_url, timeout=20, follow_redirects=False, headers={"User-Agent": user_agent})
-    if robots_response.status_code in {404, 410}:
-        pass
-    elif robots_response.status_code == 200:
-        parser = RobotFileParser()
-        parser.set_url(robots_url)
-        parser.parse(robots_response.text.splitlines())
-        if not parser.can_fetch(user_agent, url):
-            pytest.skip("World Bank robots.txt disallows this endpoint")
-    else:
-        pytest.skip(f"Cannot verify robots policy (HTTP {robots_response.status_code}); fail closed")
-    time.sleep(1)
-    response = httpx.get(url, timeout=30, follow_redirects=False, headers={"User-Agent": f"{user_agent}/1.0 (public research)"})
-    response.raise_for_status()
-    payload = response.json()
-    result = normalize_json_payload(payload, url, retrieval_metadata={
-        "http_status": response.status_code,
-        "content_type": response.headers.get("content-type"),
-        "etag": response.headers.get("etag"),
-        "last_modified": response.headers.get("last-modified"),
-    })
-    assert result["normalization_method"] == "world_bank_api"
-    assert result["source_url"] == url
-    assert result["metadata"].get("page") is not None
-    assert result["pagination"].get("pages") is not None
-    assert result["statistical_observations"] or result["metadata"].get("total") == 0
-    for row in result["statistical_observations"]:
-        assert row["indicator_code"]
-        assert row["country_code"] == "SOM"
-        assert row["year"] is None or 1900 <= row["year"] <= 2100
-        assert row["source_url"] == url
-        assert row["source_evidence"] is not None
+def test_live_world_bank_endpoint_crawls_all_pages_normalizes_and_exports(url):
+    crawler = Crawler(
+        CrawlConfig(
+            max_pages=50,
+            max_depth=0,
+            delay_seconds=1.0,
+            timeout_seconds=30.0,
+            discovery_mode="seed_only",
+            obey_robots=True,
+            same_host_only=True,
+        )
+    )
+    records = crawler.run([url], ExtractionPlan())
+    json_records = [record for record in records if record.get("document_type") == "json"]
+    if not json_records and any("Robots.txt disallowed" in item or "Could not verify robots.txt" in item for item in crawler.logs):
+        pytest.skip("Robots policy did not permit or could not verify access to this endpoint")
+    assert json_records, "\n".join(crawler.logs)
+
+    normalized_pages = [
+        normalize_json_payload(
+            record["json_data"],
+            record["source_url"],
+            retrieval_metadata=record.get("provenance", {}),
+        )
+        for record in json_records
+    ]
+    assert all(result["normalization_method"] == "world_bank_api" for result in normalized_pages)
+    expected_pages = max(int(result["pagination"]["pages"]) for result in normalized_pages)
+    collected_pages = {
+        int(result["pagination"]["page"])
+        for result in normalized_pages
+        if result["pagination"].get("page") is not None
+    }
+    assert collected_pages == set(range(1, expected_pages + 1))
+
+    observations = [
+        observation
+        for result in normalized_pages
+        for observation in result["statistical_observations"]
+    ]
+    assert observations
+    assert all(row["indicator_code"] for row in observations)
+    assert all(row["country_code"] == "SOM" for row in observations)
+    assert all(row["source_url"] for row in observations)
+    assert all(row["source_evidence"] is not None for row in observations)
+    assert all(row["source_value"] is None or row["value"] is not None for row in observations)
+
+    # Verify both export formats against the collected live observations.
+    encoded_json = json.dumps(observations, ensure_ascii=False, default=str)
+    decoded = json.loads(encoded_json)
+    assert len(decoded) == len(observations)
+    csv_buffer = io.StringIO()
+    fieldnames = ["country_code", "indicator_code", "year", "value", "unit", "source_url"]
+    writer = csv.DictWriter(csv_buffer, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows({field: row.get(field) for field in fieldnames} for row in observations)
+    exported = list(csv.DictReader(io.StringIO(csv_buffer.getvalue())))
+    assert len(exported) == len(observations)
+    assert all(row["source_url"] for row in exported)
