@@ -5,7 +5,7 @@ import json
 import pytest
 
 from webscout.engines import extract_response
-from webscout.json_normalizer import normalize_json_payload
+from webscout.json_normalizer import flag_duplicate_observations, normalize_json_payload
 from webscout.models import ExtractionPlan
 from webscout.records import extract_json_records
 
@@ -215,3 +215,14 @@ def test_non_finite_numeric_strings_are_not_accepted_as_observations():
     assert observation["value"] is None
     assert observation["source_value"] == "NaN"
     assert any("not numeric" in item for item in observation["quality_warnings"])
+
+
+
+def test_duplicate_observations_across_pages_are_flagged_without_dropping_rows():
+    first = normalize_json_payload(wb_payload([wb_row()]), WB_URL)["statistical_observations"][0]
+    second_url = WB_URL + "&page=2"
+    second = normalize_json_payload(wb_payload([wb_row()]), second_url)["statistical_observations"][0]
+    combined = flag_duplicate_observations([first, second])
+    assert len(combined) == 2
+    assert any("across collected API pages" in warning for warning in combined[1]["quality_warnings"])
+    assert combined[0]["quality_warnings"] == first["quality_warnings"]
