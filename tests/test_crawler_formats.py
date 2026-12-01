@@ -119,8 +119,8 @@ def test_crawler_routes_all_twelve_supported_format_families(monkeypatch):
         ("data.json", "application/json", b'{"indicator":"GDP growth","year":2025,"value":3.1}', "json"),
         ("catalog.xml", "application/xml", b"<?xml version='1.0'?><catalog><item>Public data</item></catalog>", "xml"),
         ("feed.rss", "application/rss+xml", b"<rss version='2.0'><channel><title>Research</title><item><title>GDP release</title><link>https://example.org/gdp</link></item></channel></rss>", "feed"),
-        ("notice.txt", "text/plain; charset=utf-8", b"Programme: Coastal Research Fellowship\\n\\nDeadline: 30 June 2027", "txt"),
-        ("brief.md", "text/markdown; charset=utf-8", b"# Research\\n\\nProgramme: Coastal Research Fellowship", "markdown"),
+        ("notice.txt", "text/plain; charset=utf-8", b"Programme: Coastal Research Fellowship\n\nDeadline: 30 June 2027", "txt"),
+        ("brief.md", "text/markdown; charset=utf-8", b"# Research\n\nProgramme: Coastal Research Fellowship", "markdown"),
     ]
 
     for path, content_type, body, expected_type in cases:
