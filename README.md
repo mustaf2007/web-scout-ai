@@ -158,3 +158,18 @@ records = extract_repeated_records(
 ```
 
 This deterministic extractor is intentionally conservative. It does not claim to understand every page layout, execute JavaScript, or infer missing values. It complements the existing format-specific engines. Integration into the Streamlit workflow and browser-rendered end-to-end source tests remain follow-on work.
+
+
+## Universal record workflow
+
+The Streamlit workspace includes a **Universal record schema** panel. Define custom output fields as one line per field using `field_name: visible label, alternate label`. For example:
+
+```text
+closing_date: deadline, apply by
+sector: sector, industry
+annual_value: GDP, gross domestic product
+```
+
+After collection, the **Universal records** tab displays generic repeated HTML card/list items with source URL, evidence text, evidence hash and record ID. Export as CSV or JSON. This workflow is separate from statistical time-series observation extraction.
+
+Current scope: this UI integration extracts repeated structures from HTML pages only, using a repeated sibling tag/class signature. It does not yet extract arbitrary records from PDF, Office, CSV, XML or JSON internals, and does not support every page layout. When JavaScript rendering is enabled, the rendered HTML is also used for link/feed discovery. Verify all extracted fields against source evidence.
