@@ -568,3 +568,112 @@ def extract_xml_records(
                 if len(output) >= max_records:
                     return output
     return output
+
+
+def extract_narrative_records(
+    segments: Sequence[Mapping[str, object]],
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    document_type: str = "document",
+    max_records: int = 500,
+) -> list[dict]:
+    """Extract explicitly labelled fields from narrative document segments.
+
+    This deterministic parser does not infer unstated values. Adjacent labelled
+    paragraphs/text blocks are grouped into one candidate, and each candidate
+    retains its page, paragraph or slide location for human review.
+    """
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    aliases = {key: tuple(value) for key, value in DEFAULT_ALIASES.items()}
+    aliases.update({key: tuple(value) for key, value in (schema or {}).items()})
+    alias_map: list[tuple[str, str]] = []
+    for field, names in aliases.items():
+        for alias in names:
+            cleaned = _normalise(str(alias)).strip()
+            if cleaned:
+                alias_map.append((cleaned, field))
+    alias_map.sort(key=lambda item: len(item[0]), reverse=True)
+
+    def parse_segment(segment: Mapping[str, object]) -> tuple[dict, list[str]]:
+        raw = str(segment.get("text", "") or "")
+        values: dict[str, object] = {}
+        matched_lines: list[str] = []
+        for raw_line in raw.splitlines()[:100]:
+            line = _normalise(raw_line).strip(" •\t")
+            if not line:
+                continue
+            for alias, field in alias_map:
+                match = re.match(
+                    rf"(?i)^{re.escape(alias)}\s*[:：–—-]\s*(.+)$",
+                    line,
+                )
+                if match:
+                    value = match.group(1).strip()[:2000]
+                    if value and field not in values:
+                        values[field] = value
+                        matched_lines.append(line)
+                    break
+            # User-defined aliases take precedence over built-in aliases.
+            for field, names in (schema or {}).items():
+                for alias in names:
+                    match = re.match(
+                        rf"(?i)^{re.escape(_normalise(str(alias)).strip())}\s*[:：–—-]\s*(.+)$",
+                        line,
+                    )
+                    if match:
+                        value = match.group(1).strip()[:2000]
+                        if value:
+                            values[field] = value
+                            matched_lines.append(line)
+                        break
+        return values, matched_lines
+
+    candidates: list[dict] = []
+    current_values: dict[str, object] = {}
+    current_evidence: list[str] = []
+    current_location: dict[str, object] = {}
+    current_methods: set[str] = set()
+
+    def flush() -> None:
+        nonlocal current_values, current_evidence, current_location, current_methods
+        if len(current_values) >= 2 and len(candidates) < max_records:
+            record = dict(current_values)
+            evidence = "\n".join(current_evidence)
+            record = _attach_provenance(record, source_url, evidence, "narrative_labelled_fields")
+            for key, value in current_location.items():
+                if key in {"source_page", "source_paragraph", "source_slide", "source_section"} and value is not None:
+                    record[key] = value
+            record["source_document_type"] = document_type
+            record["review_status"] = "review_required"
+            record["confidence"] = "medium" if len(current_values) >= 3 else "low"
+            candidates.append(record)
+        current_values = {}
+        current_evidence = []
+        current_location = {}
+        current_methods = set()
+
+    for segment in segments[:10000]:
+        if not isinstance(segment, Mapping):
+            continue
+        values, matched_lines = parse_segment(segment)
+        if not values:
+            if current_values:
+                flush()
+            continue
+        if current_values and any(key in current_values for key in values):
+            flush()
+        if not current_values:
+            current_location = {
+                key: segment[key]
+                for key in ("source_page", "source_paragraph", "source_slide", "source_section")
+                if key in segment
+            }
+        for key, value in values.items():
+            current_values.setdefault(key, value)
+        current_evidence.append(str(segment.get("text", ""))[:4000])
+        if len(current_evidence) >= 20:
+            flush()
+    flush()
+    return candidates

@@ -11,7 +11,7 @@ from webscout.models import CrawlConfig
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
-from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records
+from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -235,6 +235,43 @@ if records:
             min_records=st.session_state.get("min_repeated_records", 2),
             max_records=st.session_state.get("max_repeated_records", 200),
         ))
+    # Deterministic narrative extraction: only explicit labelled values are promoted.
+    narrative_documents = [
+        record for record in records
+        if record.get("document_type") in {"pdf", "docx", "pptx"}
+    ]
+    for document in narrative_documents:
+        if len(generic_records) >= 2000:
+            break
+        doc_type = document.get("document_type", "")
+        segments = []
+        if doc_type == "pdf":
+            segments = [
+                {"text": page.get("text", ""), "source_page": page.get("page")}
+                for page in document.get("pdf_page_extraction", [])
+                if page.get("text", "").strip()
+            ]
+        elif doc_type == "docx":
+            segments = [
+                {"text": paragraph, "source_paragraph": index}
+                for index, paragraph in enumerate(document.get("paragraphs", []), start=1)
+            ]
+        elif doc_type == "pptx":
+            for slide in document.get("slides", []):
+                for element in slide.get("elements", []):
+                    if isinstance(element, str) and element.strip():
+                        segments.append({
+                            "text": element,
+                            "source_slide": slide.get("slide"),
+                        })
+        if segments:
+            generic_records.extend(extract_narrative_records(
+                segments,
+                document.get("source_url", ""),
+                schema=schema_for_run,
+                document_type=doc_type,
+                max_records=2000 - len(generic_records),
+            ))
     pdf_document_records = [record for record in records if record.get("document_type") == "pdf"]
     for document in pdf_document_records:
         if len(generic_records) >= 2000:
@@ -350,7 +387,7 @@ if records:
         b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
-        st.caption("Separate from statistical observations. Supports repeated HTML cards/lists, HTML tables, JSON-LD arrays, PDF text-layer tables, and explicit CSV, Excel and Office tables. Scanned-PDF OCR table candidates remain review-only.")
+        st.caption("Separate from statistical observations. Supports repeated HTML cards/lists, HTML tables, JSON-LD arrays, PDF text-layer tables, CSV/Excel/Office tables, repeated JSON/XML structures, and explicitly labelled narrative fields in PDF, Word and PowerPoint text. Narrative candidates require human review; unstated values are never inferred.")
         if generic_records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))

@@ -206,3 +206,86 @@ def test_xml_rejects_malformed_and_entity_declarations():
         '<!DOCTYPE root [<!ENTITY x "expanded">]><root><item>&x;</item><item>two</item></root>',
         "https://example.org/data.xml",
     ) == []
+
+
+def test_extracts_labelled_narrative_fields_across_pdf_page_segments():
+    from webscout.records import extract_narrative_records
+
+    segments = [
+        {"text": "Project: Coastal Resilience Assessment\nOrganization: Regional Research Centre", "source_page": 7},
+        {"text": "Deadline: 30 September 2027\nLocation: Mogadishu"},
+    ]
+    rows = extract_narrative_records(
+        segments,
+        "https://example.org/report.pdf",
+        schema={"title": ["project"], "closing_date": ["deadline"]},
+        document_type="pdf",
+    )
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["title"] == "Coastal Resilience Assessment"
+    assert row["organization"] == "Regional Research Centre"
+    assert row["closing_date"] == "30 September 2027"
+    assert row["location"] == "Mogadishu"
+    assert row["source_page"] == 7
+    assert row["source_document_type"] == "pdf"
+    assert row["review_status"] == "review_required"
+    assert row["confidence"] == "medium"
+    assert row["extraction_method"] == "narrative_labelled_fields"
+    assert row["source_url"] == "https://example.org/report.pdf"
+    assert row["evidence_hash"]
+
+
+def test_extracts_word_paragraph_candidates_with_paragraph_location():
+    from webscout.records import extract_narrative_records
+
+    segments = [
+        {"text": "Programme: Food Systems Innovation", "source_paragraph": 12},
+        {"text": "Funder: African Development Partnership", "source_paragraph": 13},
+        {"text": "Budget: USD 250,000", "source_paragraph": 14},
+        {"text": "This paragraph is descriptive prose without labelled fields."},
+    ]
+    rows = extract_narrative_records(
+        segments, "https://example.org/brief.docx",
+        schema={"title": ["programme"], "organization": ["funder"], "price": ["budget"]},
+        document_type="docx",
+    )
+    assert len(rows) == 1
+    assert rows[0]["title"] == "Food Systems Innovation"
+    assert rows[0]["organization"] == "African Development Partnership"
+    assert rows[0]["price"] == "USD 250,000"
+    assert rows[0]["source_paragraph"] == 12
+    assert rows[0]["source_document_type"] == "docx"
+
+
+def test_extracts_powerpoint_narrative_with_slide_location_and_no_guessing():
+    from webscout.records import extract_narrative_records
+
+    rows = extract_narrative_records(
+        [
+            {"text": "Country: Somalia\nIndicator: GDP growth\nValue: 3.1%", "source_slide": 5},
+            {"text": "The economy is expected to expand next year."},
+            {"text": "Country: Kenya\nIndicator: Inflation\nValue: 5.2%", "source_slide": 8},
+        ],
+        "https://example.org/briefing.pptx",
+        schema={"country": ["country"], "indicator": ["indicator"], "metric_value": ["value"]},
+        document_type="pptx",
+    )
+    assert len(rows) == 2
+    assert rows[0]["country"] == "Somalia"
+    assert rows[0]["metric_value"] == "3.1%"
+    assert rows[0]["source_slide"] == 5
+    assert rows[1]["country"] == "Kenya"
+    assert rows[1]["metric_value"] == "5.2%"
+    assert "forecast" not in rows[0]
+    assert rows[0]["review_status"] == "review_required"
+
+
+def test_narrative_extractor_ignores_unlabelled_prose_and_respects_limit():
+    import pytest
+    from webscout.records import extract_narrative_records
+
+    prose = [{"text": "The economy grew strongly and investment increased over the period."}]
+    assert extract_narrative_records(prose, "https://example.org/report.pdf") == []
+    with pytest.raises(ValueError):
+        extract_narrative_records([], "https://example.org/report.pdf", max_records=0)
