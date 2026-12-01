@@ -55,6 +55,127 @@ def _text_record(content: bytes, source_url: str) -> dict[str, Any]:
         "extraction_method": "plain-text",
     }
 
+
+def _markdown_record(content: bytes, source_url: str) -> dict[str, Any]:
+    """Extract readable Markdown blocks with heading and line provenance.
+
+    Fenced code is excluded from narrative extraction so examples are not
+    mistaken for factual source statements.
+    """
+    import html
+    import re
+
+    source = _decode_text(content).replace("\r\n", "\n").replace("\r", "\n")
+    lines = source.splitlines()
+    segments: list[dict[str, Any]] = []
+    rendered_blocks: list[str] = []
+    section = ""
+    paragraph_lines: list[str] = []
+    paragraph_start = 0
+    in_fence = False
+    fence_marker = ""
+
+    def clean_inline(value: str) -> str:
+        value = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", value)
+        value = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", value)
+        value = re.sub(r"<https?://[^>]+>", "", value)
+        value = re.sub(r"\x60([^\x60]*)\x60", r"\1", value)
+        value = re.sub(r"(\*\*|__|\*|_|~~)", "", value)
+        value = re.sub(r"<[^>]+>", " ", value)
+        return " ".join(html.unescape(value).split())
+
+    def flush_paragraph(end_line: int) -> None:
+        nonlocal paragraph_lines, paragraph_start
+        if not paragraph_lines:
+            return
+        block = clean_inline(" ".join(paragraph_lines))
+        if block:
+            segments.append({
+                "text": block[:4000],
+                "source_section": section,
+                "source_paragraph": len(segments) + 1,
+                "source_line": paragraph_start,
+                "source_line_end": end_line,
+            })
+            rendered_blocks.append(block[:4000])
+        paragraph_lines = []
+        paragraph_start = 0
+
+    for line_number, raw_line in enumerate(lines[:20000], start=1):
+        stripped = raw_line.strip()
+        fence = re.match(r"^(\x60{3,}|~{3,})", stripped)
+        if fence:
+            flush_paragraph(line_number - 1)
+            marker = fence.group(1)[0]
+            if not in_fence:
+                in_fence, fence_marker = True, marker
+            elif marker == fence_marker:
+                in_fence, fence_marker = False, ""
+            continue
+        if in_fence:
+            continue
+        if not stripped or stripped.startswith("<!--") or stripped in {"---", "***", "___"}:
+            flush_paragraph(line_number - 1)
+            continue
+
+        heading = re.match(r"^(#{1,6})\s+(.+?)\s*#*\s*$", stripped)
+        if heading:
+            flush_paragraph(line_number - 1)
+            section = clean_inline(heading.group(2))[:500]
+            rendered_blocks.append(section)
+            continue
+
+        item = re.match(r"^(?:[-+*]\s+|\d+[.)]\s+|>\s*)", stripped)
+        if item:
+            flush_paragraph(line_number - 1)
+            block = clean_inline(stripped[item.end():])
+            if block:
+                segments.append({
+                    "text": block[:4000],
+                    "source_section": section,
+                    "source_paragraph": len(segments) + 1,
+                    "source_line": line_number,
+                    "source_line_end": line_number,
+                })
+                rendered_blocks.append(block[:4000])
+            continue
+
+        if stripped.startswith("|") and stripped.endswith("|"):
+            flush_paragraph(line_number - 1)
+            cells = [clean_inline(cell) for cell in stripped.strip("|").split("|")]
+            if cells and all(re.fullmatch(r":?-{3,}:?", cell.replace(" ", "")) for cell in cells):
+                continue
+            block = " | ".join(cell for cell in cells if cell)
+            if block:
+                segments.append({
+                    "text": block[:4000],
+                    "source_section": section,
+                    "source_paragraph": len(segments) + 1,
+                    "source_line": line_number,
+                    "source_line_end": line_number,
+                })
+                rendered_blocks.append(block[:4000])
+            continue
+
+        if not paragraph_lines:
+            paragraph_start = line_number
+        paragraph_lines.append(stripped)
+        if sum(len(part) for part in paragraph_lines) >= 4000:
+            flush_paragraph(line_number)
+
+    flush_paragraph(min(len(lines), 20000))
+    title = PurePosixPath(urlsplit(source_url).path).name or "Markdown document"
+    return {
+        "source_url": source_url,
+        "document_type": "markdown",
+        "title": title,
+        "text": "\n\n".join(rendered_blocks)[:120000],
+        "narrative_segments": segments[:10000],
+        "paragraph_count": len(segments[:10000]),
+        "extraction_method": "markdown",
+    }
+
+
 def _csv_record(content: bytes, source_url: str) -> dict[str, Any]:
     text = _decode_text(content)
     sample = text[:8192]
@@ -215,6 +336,9 @@ def extract_response(
     elif mime in {"application/rss+xml", "application/atom+xml"} or suffix in {".rss", ".atom"}:
         record = parse_feed(content, source_url)
         method = "feedparser-xml"
+    elif mime in {"text/markdown", "text/x-markdown", "application/markdown"} or suffix in {".md", ".markdown"}:
+        record = _markdown_record(content, source_url)
+        method = "markdown"
     elif mime == "text/plain" or suffix == ".txt":
         record = _text_record(content, source_url)
         method = "plain-text"

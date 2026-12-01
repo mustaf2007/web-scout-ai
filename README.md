@@ -205,3 +205,7 @@ The Universal records workflow also extracts repeated object arrays from public 
 The Universal records workflow can also identify **explicitly labelled field/value pairs** in PDF text-layer pages, Word paragraphs and PowerPoint slide text. User-defined schema aliases are supported. Adjacent labelled text blocks are grouped into a candidate, with page, paragraph or slide location, source URL, evidence excerpt/hash and stable record ID retained.
 
 This is deterministic extraction, not unrestricted semantic understanding: WebScout does not infer values that are not explicitly labelled, and ordinary unlabelled prose is not promoted to a record. Candidates are marked `review_required`; confidence is a conservative review hint, not a calibrated probability. Scanned-PDF OCR narrative is not automatically promoted in this release.
+
+
+### Markdown narrative documents
+Public `.md` and `.markdown` files, and responses served with Markdown MIME types, are parsed into evidence-backed narrative blocks. Heading context and source line ranges are retained; list items and table rows remain separate blocks. Fenced code examples are excluded from narrative extraction to reduce false-positive records. Extracted candidates still require explicit labelled values and human review; this is not unrestricted semantic interpretation.
