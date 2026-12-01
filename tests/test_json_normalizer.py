@@ -1,0 +1,239 @@
+import csv
+import io
+import json
+
+import pytest
+
+from webscout.engines import extract_response
+from webscout.json_normalizer import flag_duplicate_observations, normalize_json_payload
+from webscout.models import ExtractionPlan
+from webscout.records import extract_json_records
+
+
+def wb_row(country_code="SOM", country="Somalia", indicator_code="NY.GDP.MKTP.CD",
+           indicator="GDP (current US$)", date="2024", value=12000000000.0,
+           unit="", obs_status="", decimal=0):
+    return {
+        "indicator": {"id": indicator_code, "value": indicator},
+        "country": {"id": country_code, "value": country},
+        "countryiso3code": country_code,
+        "date": date,
+        "value": value,
+        "unit": unit,
+        "obs_status": obs_status,
+        "decimal": decimal,
+    }
+
+
+def wb_payload(rows=None, *, page=1, pages=2, per_page=50, total=60):
+    return [
+        {"page": page, "pages": pages, "per_page": per_page, "total": total,
+         "sourceid": "2", "lastupdated": "2026-10-15"},
+        rows if rows is not None else [wb_row()],
+    ]
+
+
+WB_URL = "https://api.worldbank.org/v2/country/SOM/indicator/NY.GDP.MKTP.CD?format=json"
+
+
+def test_world_bank_nested_response_maps_fields_and_provenance():
+    result = normalize_json_payload(wb_payload(), WB_URL)
+    assert result["normalization_method"] == "world_bank_api"
+    assert result["raw_record_count"] == 1
+    row = result["statistical_observations"][0]
+    assert row["country"] == "Somalia"
+    assert row["country_code"] == "SOM"
+    assert row["indicator_code"] == "NY.GDP.MKTP.CD"
+    assert row["year"] == 2024
+    assert row["value"] == 12_000_000_000
+    assert row["unit"] == ""
+    assert row["decimal"] == 0
+    assert row["source_url"] == WB_URL
+    assert row["source_evidence"]["value"] == 12_000_000_000
+    assert row["evidence_hash"]
+
+
+def test_multiple_indicators_and_countries_are_not_hardcoded():
+    rows = [
+        wb_row(indicator_code="NY.GDP.MKTP.CD"),
+        wb_row(country_code="KEN", country="Kenya",
+               indicator_code="NY.GDP.PCAP.CD", indicator="GDP per capita", date="2023", value=2200),
+    ]
+    result = normalize_json_payload(wb_payload(rows), WB_URL)
+    observations = result["statistical_observations"]
+    assert {(x["country_code"], x["indicator_code"], x["year"]) for x in observations} == {
+        ("SOM", "NY.GDP.MKTP.CD", 2024), ("KEN", "NY.GDP.PCAP.CD", 2023)
+    }
+
+
+def test_null_observation_is_retained_without_imputation():
+    result = normalize_json_payload(wb_payload([wb_row(value=None)]), WB_URL)
+    row = result["statistical_observations"][0]
+    assert row["value"] is None
+    assert row["source_value"] is None
+    assert "no value was imputed" in " ".join(row["quality_warnings"])
+    assert result["missing_value_count"] == 1
+
+
+def test_empty_world_bank_observation_array_is_recognized():
+    result = normalize_json_payload(wb_payload([]), WB_URL)
+    assert result["normalization_method"] == "world_bank_api"
+    assert result["statistical_observations"] == []
+    assert result["pagination"]["has_more"] is True
+
+
+def test_empty_generic_array_is_not_misclassified_as_world_bank():
+    result = normalize_json_payload([{"page": 1, "pages": 1}, []], "https://example.org/api")
+    assert result["normalization_method"] == "generic_json"
+    assert result["statistical_observations"] == []
+
+
+def test_invalid_json_is_reported():
+    result = normalize_json_payload("{not valid json", WB_URL)
+    assert result["normalization_status"] == "invalid"
+    assert "Invalid JSON" in result["warnings"][0]
+
+
+def test_unexpected_json_shape_is_not_promoted_to_statistics():
+    payload = {"items": [{"amount": 100}, {"amount": 200}]}
+    result = normalize_json_payload(payload, "https://example.org/data")
+    assert result["normalization_method"] == "generic_json"
+    assert result["statistical_observations"] == []
+    assert len(result["normalized_records"]) == 2
+
+
+def test_generic_json_supports_explicit_dotted_field_mapping():
+    payload = {"results": [{"geo": {"name": "Somalia"}, "metric": "GDP", "amount": 4.2}]}
+    result = normalize_json_payload(
+        payload, "https://example.org/data",
+        field_mapping={"geography": "geo.name", "value": "amount"},
+    )
+    assert result["normalized_records"][0]["mapped_fields"] == {
+        "geography": "Somalia", "value": 4.2
+    }
+
+
+def test_pagination_metadata_reports_next_page():
+    result = normalize_json_payload(wb_payload(page=2, pages=4), WB_URL)
+    assert result["pagination"]["page"] == 2
+    assert result["pagination"]["pages"] == 4
+    assert result["pagination"]["has_more"] is True
+    assert result["pagination"]["next_page"] == 3
+
+
+def test_duplicate_observations_are_preserved_and_flagged():
+    row = wb_row()
+    result = normalize_json_payload(wb_payload([row, row]), WB_URL)
+    observations = result["statistical_observations"]
+    assert len(observations) == 2
+    assert any("Duplicate" in warning for warning in observations[1]["quality_warnings"])
+
+
+def test_original_unit_status_and_precision_are_preserved():
+    result = normalize_json_payload(
+        wb_payload([wb_row(unit="US dollars", obs_status="A", decimal=2)]), WB_URL
+    )
+    row = result["statistical_observations"][0]
+    assert row["unit"] == "US dollars"
+    assert row["observation_status"] == "A"
+    assert row["decimal"] == 2
+
+
+def test_payload_limit_returns_warning_without_partial_silent_output():
+    result = normalize_json_payload(wb_payload(), WB_URL, max_bytes=10)
+    assert result["normalization_status"] == "limited"
+    assert result["statistical_observations"] == []
+    assert "exceeds normalization limit" in result["warnings"][0]
+
+
+def test_max_record_limit_is_explicit():
+    result = normalize_json_payload(wb_payload([wb_row(), wb_row(date="2023")]), WB_URL, max_records=1)
+    assert len(result["statistical_observations"]) == 1
+    assert result["warnings"]
+
+
+def test_csv_and_json_export_keep_normalized_fields():
+    result = normalize_json_payload(wb_payload(), WB_URL)
+    rows = result["statistical_observations"]
+    encoded_json = json.dumps(rows, ensure_ascii=False)
+    assert json.loads(encoded_json)[0]["source_url"] == WB_URL
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=["country", "indicator_code", "year", "value", "unit"])
+    writer.writeheader()
+    writer.writerows({key: row.get(key) for key in writer.fieldnames} for row in rows)
+    exported = list(csv.DictReader(io.StringIO(buffer.getvalue())))
+    assert exported[0]["indicator_code"] == "NY.GDP.MKTP.CD"
+    assert exported[0]["year"] == "2024"
+
+
+def test_existing_json_engine_and_generic_array_extractor_remain_compatible():
+    plan = ExtractionPlan(fields=["title", "text", "tables"])
+    payload = {"items": [{"name": "Alpha"}, {"name": "Beta"}]}
+    extracted = extract_response(
+        json.dumps(payload).encode(), "application/json", "https://example.org/items.json",
+        plan, html_extractor=lambda *args: {}, pdf_extractor=lambda *args: {},
+    )
+    assert extracted["document_type"] == "json"
+    assert extracted["json_data"] == payload
+    assert len(extract_json_records(payload, "https://example.org/items.json")) == 2
+
+
+
+def test_generic_api_metadata_and_pagination_are_detected():
+    payload = {
+        "meta": {"page": 1, "total_pages": 3, "limit": 20, "total_count": 50},
+        "results": [{"name": "A"}, {"name": "B"}],
+    }
+    result = normalize_json_payload(payload, "https://example.org/api")
+    assert result["metadata"]["total_pages"] == 3
+    assert result["pagination"]["has_more"] is True
+    assert result["pagination"]["next_page"] == 2
+    assert result["pagination"]["total"] == 50
+
+
+def test_missing_world_bank_identifier_fields_are_flagged_and_retained():
+    row = {"date": "2022", "value": 3.1, "unit": "%", "indicator": {}, "country": {}}
+    result = normalize_json_payload(wb_payload([row]), WB_URL)
+    observation = result["statistical_observations"][0]
+    assert observation["indicator"] == "Unknown indicator"
+    assert observation["country"] == "Unknown country"
+    assert any("Indicator identifier is missing" in item for item in observation["quality_warnings"])
+    assert any("Country identifier is missing" in item for item in observation["quality_warnings"])
+
+
+
+def test_empty_string_unit_is_preserved_without_missing_unit_warning():
+    result = normalize_json_payload(wb_payload([wb_row(unit="")]), WB_URL)
+    observation = result["statistical_observations"][0]
+    assert observation["unit"] == ""
+    assert not any("Unit field is not supplied" in item for item in observation["quality_warnings"])
+
+
+def test_non_finite_numeric_strings_are_not_accepted_as_observations():
+    result = normalize_json_payload(wb_payload([wb_row(value="NaN")]), WB_URL)
+    observation = result["statistical_observations"][0]
+    assert observation["value"] is None
+    assert observation["source_value"] == "NaN"
+    assert any("not numeric" in item for item in observation["quality_warnings"])
+
+
+
+def test_duplicate_observations_across_pages_are_flagged_without_dropping_rows():
+    first = normalize_json_payload(wb_payload([wb_row()]), WB_URL)["statistical_observations"][0]
+    second_url = WB_URL + "&page=2"
+    second = normalize_json_payload(wb_payload([wb_row()]), second_url)["statistical_observations"][0]
+    combined = flag_duplicate_observations([first, second])
+    assert len(combined) == 2
+    assert any("across collected API pages" in warning for warning in combined[1]["quality_warnings"])
+    assert combined[0]["quality_warnings"] == first["quality_warnings"]
+
+
+
+def test_world_bank_source_provider_and_update_metadata_are_preserved():
+    result = normalize_json_payload(wb_payload(), WB_URL)
+    row = result["statistical_observations"][0]
+    assert row["source_provider"] == "World Bank"
+    assert row["source_database_id"] == "2"
+    assert row["source_last_updated"] == "2026-10-15"
+    assert row["source_api_page"] == 1
+    assert row["source_api_pages"] == 2

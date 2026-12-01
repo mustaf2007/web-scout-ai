@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -15,8 +15,35 @@ from .diagnostics import classify_http_response
 from .planner import prioritize_discovered_urls, score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
+from .json_normalizer import normalize_json_payload
 
 USER_AGENT = "WebScoutAI/0.1 (+https://github.com/)"
+
+
+def _next_world_bank_page(record: dict) -> str | None:
+    """Build the next page URL only for a recognized World Bank Indicators v2 response."""
+    if record.get("document_type") != "json":
+        return None
+    source_url = str(record.get("source_url") or "")
+    parts = urlsplit(source_url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname != "api.worldbank.org"
+        or not parts.path.startswith("/v2/country/")
+        or "/indicator/" not in parts.path
+    ):
+        return None
+    normalized = normalize_json_payload(record.get("json_data"), source_url)
+    if normalized.get("normalization_method") != "world_bank_api":
+        return None
+    pagination = normalized.get("pagination") or {}
+    next_page = pagination.get("next_page")
+    if not pagination.get("has_more") or not isinstance(next_page, int) or next_page < 2:
+        return None
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key.lower() != "page"]
+    query.append(("page", str(next_page)))
+    candidate = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+    return validate_public_url(candidate)
 
 
 class CrawlError(RuntimeError):
@@ -32,6 +59,74 @@ class Crawler:
         self._sitemap_cache: dict[str, list[str]] = {}
         self.logs: list[str] = []
 
+    def _bounded_get(self, url: str, *, timeout: float, max_bytes: int | None = None):
+        """Read an HTTP response incrementally and stop at the configured byte budget."""
+        limit = max_bytes if max_bytes is not None else self.config.max_response_bytes
+        if limit < 1:
+            raise ValueError("max_bytes must be positive")
+        client = self._client
+        stream = getattr(client, "stream", None)
+        if callable(stream):
+            chunks: list[bytes] = []
+            buffered = 0
+            received = 0
+            oversized = False
+            with stream("GET", url, timeout=timeout, follow_redirects=False) as response:
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    received += len(chunk)
+                    remaining = limit - buffered
+                    if len(chunk) > remaining:
+                        if remaining > 0:
+                            chunks.append(chunk[:remaining])
+                            buffered += remaining
+                        oversized = True
+                        break
+                    chunks.append(chunk)
+                    buffered += len(chunk)
+                body = b"".join(chunks)
+                # iter_bytes() yields decoded content. Remove wire-encoding and
+                # transfer headers before constructing the buffered response, or
+                # httpx may try to decompress the already-decoded bytes a second time.
+                decoded_headers = {
+                    key: value for key, value in response.headers.items()
+                    if key.lower() not in {"content-encoding", "content-length", "transfer-encoding"}
+                }
+                result = httpx.Response(
+                    status_code=response.status_code,
+                    headers=decoded_headers,
+                    content=body,
+                    request=response.request,
+                )
+            result.extensions["webscout_oversized"] = oversized
+            result.extensions["webscout_bytes_read"] = received
+            return result
+
+        # Compatibility path for small deterministic fake clients used in tests.
+        # Production httpx.Client always uses the streaming path above.
+        response = client.get(url, timeout=timeout, follow_redirects=False)
+        content = getattr(response, "content", b"")
+        if len(content) <= limit:
+            return response
+        safe_headers = {
+            key: value for key, value in response.headers.items()
+            if key.lower() not in {"content-encoding", "content-length", "transfer-encoding"}
+        }
+        result = httpx.Response(
+            status_code=response.status_code,
+            headers=safe_headers,
+            content=content[:limit],
+            request=httpx.Request("GET", url),
+        )
+        result.extensions["webscout_oversized"] = True
+        result.extensions["webscout_bytes_read"] = len(content)
+        return result
+
+    @staticmethod
+    def _response_oversized(response) -> bool:
+        return bool(getattr(response, "extensions", {}).get("webscout_oversized", False))
+
     def _robots_allowed(self, url: str) -> bool:
         if not self.config.obey_robots:
             return True
@@ -43,12 +138,15 @@ class Crawler:
             parser.set_url(robots_url)
             self._sitemap_cache[origin] = []
             try:
-                response = self._client.get(
+                response = self._bounded_get(
                     robots_url,
                     timeout=min(self.config.timeout_seconds, 8.0),
-                    follow_redirects=False,
+                    max_bytes=256_000,
                 )
-                if response.status_code == 200:
+                if self._response_oversized(response):
+                    parser.parse(["User-agent: *", "Disallow: /"])
+                    self.logs.append(f"Robots.txt response exceeded 256000 bytes for {origin}; host paused for safety.")
+                elif response.status_code == 200:
                     lines = response.text.splitlines()
                     parser.parse(lines)
                     self._sitemap_cache[origin] = [
@@ -103,11 +201,14 @@ class Crawler:
                 if not self._robots_allowed(safe_sitemap):
                     self.logs.append(f"Robots.txt disallowed sitemap: {safe_sitemap}")
                     continue
-                response = self._client.get(
+                response = self._bounded_get(
                     safe_sitemap,
                     timeout=self.config.timeout_seconds,
-                    follow_redirects=False,
                 )
+                if self._response_oversized(response):
+                    self.logs.append(f"Skipped oversized sitemap response: {safe_sitemap}")
+                    self._sleep(self.config.delay_seconds)
+                    continue
                 if response.status_code != 200:
                     category, guidance = classify_http_response(response.status_code)
                     self.logs.append(
@@ -197,7 +298,7 @@ class Crawler:
                     self.logs.append(f"Robots.txt disallowed: {url}")
                     continue
                 try:
-                    response = client.get(url, timeout=self.config.timeout_seconds, follow_redirects=False)
+                    response = self._bounded_get(url, timeout=self.config.timeout_seconds)
                     if response.is_redirect:
                         target = str(response.headers.get("location", ""))
                         if not target:
@@ -210,7 +311,7 @@ class Crawler:
                         if not self._robots_allowed(safe_target):
                             self.logs.append(f"Redirect destination disallowed by robots.txt: {safe_target}")
                             continue
-                        response = client.get(safe_target, timeout=self.config.timeout_seconds, follow_redirects=False)
+                        response = self._bounded_get(safe_target, timeout=self.config.timeout_seconds)
                         url = safe_target
 
                     if response.status_code >= 300:
@@ -240,6 +341,13 @@ class Crawler:
                         self._sleep(self.config.delay_seconds)
                         continue
                     response.raise_for_status()
+                    if self._response_oversized(response):
+                        bytes_read = response.extensions.get("webscout_bytes_read", self.config.max_response_bytes)
+                        self.logs.append(
+                            f"Skipped oversized response after reading more than {self.config.max_response_bytes} bytes "
+                            f"(observed at least {bytes_read} bytes): {url}"
+                        )
+                        continue
                     content_type = response.headers.get("content-type", "").lower()
                     is_pdf = "application/pdf" in content_type or urlsplit(url).path.lower().endswith(".pdf") or response.content.startswith(b"%PDF-")
                     if len(response.content) > self.config.max_response_bytes:
@@ -320,6 +428,13 @@ class Crawler:
                     record["relevance_score"] = relevance_score
                     record["matched_goal_terms"] = matched_terms
                     record["status_code"] = collected_status
+                    record.setdefault("provenance", {}).update({
+                        "http_status": collected_status,
+                        "retrieved_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "content_type": content_type.split(";", 1)[0].strip().lower() or "unknown",
+                        "etag": response.headers.get("etag"),
+                        "last_modified": response.headers.get("last-modified"),
+                    })
                     if browser_metadata:
                         record["rendering_engine"] = "playwright"
                         record["browser_request_count"] = browser_metadata["request_count"]
@@ -328,6 +443,23 @@ class Crawler:
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
+
+                    if record.get("document_type") == "json":
+                        try:
+                            next_api_page = _next_world_bank_page(record)
+                        except UnsafeURLError as exc:
+                            next_api_page = None
+                            self.logs.append(f"Blocked unsafe API pagination URL for {url}: {exc}")
+                        if next_api_page:
+                            if next_api_page not in visited and all(next_api_page != queued for queued, _ in queue):
+                                if len(visited) + len(queue) < self.config.max_pages:
+                                    queue.append((next_api_page, depth))
+                                    self.logs.append(f"World Bank API pagination: queued page {urlsplit(next_api_page).query} from {url}")
+                                else:
+                                    self.logs.append(
+                                        f"World Bank API pagination is available for {url}, but the collection page limit "
+                                        f"({self.config.max_pages}) has been reached. Increase Maximum pages to collect it."
+                                    )
 
                     host = urlsplit(url).hostname or ""
                     origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"

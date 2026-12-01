@@ -296,3 +296,286 @@ def test_missing_robots_resource_allows_separate_target_check(monkeypatch, statu
 
     assert len(records) == 1
     assert client.calls == ["https://example.com/robots.txt", "https://example.com/"]
+
+
+
+def test_crawler_follows_world_bank_api_pagination_within_page_limit(monkeypatch):
+    import json
+    import webscout.crawler as crawler_module
+
+    def wb_row(year, value):
+        return {
+            "indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP (current US$)"},
+            "country": {"id": "SOM", "value": "Somalia"},
+            "countryiso3code": "SOM",
+            "date": str(year),
+            "value": value,
+            "unit": "",
+            "obs_status": "",
+            "decimal": 0,
+        }
+
+    payloads = {
+        1: [{"page": 1, "pages": 2, "per_page": 1, "total": 2}, [wb_row(2024, 100)]],
+        2: [{"page": 2, "pages": 2, "per_page": 1, "total": 2}, [wb_row(2023, 90)]],
+    }
+
+    class Response:
+        status_code = 200
+        headers = {"content-type": "application/json", "etag": "fixture-etag", "last-modified": "Tue, 01 Dec 2026 12:00:00 GMT"}
+        is_redirect = False
+
+        def __init__(self, payload):
+            self.content = json.dumps(payload).encode()
+            self.text = self.content.decode()
+
+        def raise_for_status(self):
+            pass
+
+    class Client:
+        def __init__(self):
+            self.urls = []
+
+        def get(self, url, **kwargs):
+            self.urls.append(url)
+            if url.endswith("/robots.txt"):
+                class Robots:
+                    status_code = 404
+                    text = ""
+                return Robots()
+            from urllib.parse import parse_qs, urlsplit
+            page = int(parse_qs(urlsplit(url).query).get("page", ["1"])[0])
+            return Response(payloads[page])
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    client = Client()
+    crawler = Crawler(
+        CrawlConfig(max_pages=2, max_depth=0, delay_seconds=0.5, discovery_mode="seed_only"),
+        client=client,
+        sleep=lambda _: None,
+    )
+    records = crawler.run(
+        ["https://api.worldbank.org/v2/country/SOM/indicator/NY.GDP.MKTP.CD?format=json"],
+        ExtractionPlan(),
+    )
+
+    api_records = [record for record in records if record.get("document_type") == "json"]
+    assert len(api_records) == 2
+    assert any("page=2" in url for url in client.urls)
+    assert [record["json_data"][1][0]["date"] for record in api_records] == ["2024", "2023"]
+    assert all(record["provenance"]["http_status"] == 200 for record in api_records)
+    assert all(record["provenance"]["etag"] == "fixture-etag" for record in api_records)
+    assert any("World Bank API pagination: queued page" in item for item in crawler.logs)
+
+
+def test_crawler_reports_pagination_when_maximum_pages_prevents_next_request(monkeypatch):
+    import json
+    import webscout.crawler as crawler_module
+
+    payload = [
+        {"page": 1, "pages": 2, "per_page": 1, "total": 2},
+        [{
+            "indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP"},
+            "country": {"id": "SOM", "value": "Somalia"},
+            "countryiso3code": "SOM", "date": "2024", "value": 1,
+            "unit": "", "obs_status": "", "decimal": 0,
+        }],
+    ]
+
+    class Response:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+        content = json.dumps(payload).encode()
+        text = content.decode()
+        is_redirect = False
+        def raise_for_status(self): pass
+
+    class Client:
+        def __init__(self):
+            self.target_calls = 0
+        def get(self, url, **kwargs):
+            if url.endswith("/robots.txt"):
+                class Robots:
+                    status_code = 404
+                    text = ""
+                return Robots()
+            self.target_calls += 1
+            return Response()
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    client = Client()
+    crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=client, sleep=lambda _: None)
+    crawler.run(
+        ["https://api.worldbank.org/v2/country/SOM/indicator/NY.GDP.MKTP.CD?format=json"],
+        ExtractionPlan(),
+    )
+    assert client.target_calls == 1
+    assert any("collection page limit (1) has been reached" in item for item in crawler.logs)
+
+
+
+@pytest.mark.parametrize("headers", [{}, {"content-length": "1"}])
+def test_streaming_response_stops_at_byte_limit_even_without_or_with_misleading_length(headers):
+    import httpx
+    from contextlib import contextmanager
+
+    class StreamResponse:
+        status_code = 200
+        request = httpx.Request("GET", "https://example.com/data")
+        def __init__(self):
+            self.headers = headers
+            self.closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"12345"
+            yield b"67890"
+            yield b"must-not-be-read"
+
+    stream_response = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return stream_response
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    response = crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=8)
+
+    assert response.content == b"12345678"
+    assert response.extensions["webscout_oversized"] is True
+    assert response.extensions["webscout_bytes_read"] == 10
+    assert stream_response.closed is True
+
+
+def test_streaming_response_with_unknown_length_is_buffered_when_within_limit():
+    import httpx
+
+    class StreamResponse:
+        status_code = 200
+        headers = {}
+        request = httpx.Request("GET", "https://example.com/data")
+        closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"small "
+            yield b"payload"
+
+    streamed = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return streamed
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    response = crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=20)
+    assert response.content == b"small payload"
+    assert response.extensions["webscout_oversized"] is False
+    assert streamed.closed is True
+
+
+def test_streaming_response_closes_when_iteration_raises():
+    import httpx
+
+    class StreamResponse:
+        status_code = 200
+        headers = {}
+        request = httpx.Request("GET", "https://example.com/data")
+        closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"partial"
+            raise RuntimeError("stream interrupted")
+
+    streamed = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return streamed
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    with pytest.raises(RuntimeError, match="stream interrupted"):
+        crawler._bounded_get("https://example.com/data", timeout=5, max_bytes=20)
+    assert streamed.closed is True
+
+
+
+def test_crawler_skips_oversized_stream_before_document_parser(monkeypatch):
+    import httpx
+    import webscout.crawler as crawler_module
+
+    class StreamResponse:
+        def __init__(self, url):
+            self.status_code = 404 if url.endswith("/robots.txt") else 200
+            self.headers = {"content-type": "text/html"}
+            self.request = httpx.Request("GET", url)
+            self.closed = False
+            self.url = url
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            yield b"x" * (10_001 if self.status_code == 200 else 0)
+
+    class Client:
+        def __init__(self):
+            self.responses = []
+        def stream(self, method, url, **kwargs):
+            response = StreamResponse(url)
+            self.responses.append(response)
+            return response
+
+    def parser_must_not_run(*args, **kwargs):
+        raise AssertionError("Oversized body reached document parser")
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr(crawler_module, "extract_response", parser_must_not_run)
+    client = Client()
+    crawler = Crawler(
+        CrawlConfig(max_pages=1, max_depth=0, max_response_bytes=10_000),
+        client=client,
+        sleep=lambda _: None,
+    )
+    records = crawler.run(["https://example.com/large"], ExtractionPlan())
+    assert records == []
+    assert all(response.closed for response in client.responses)
+    assert any("Skipped oversized response after reading more than 10000 bytes" in item for item in crawler.logs)
+
+
+
+def test_streamed_decoded_response_removes_wire_encoding_headers():
+    import httpx
+
+    class StreamResponse:
+        status_code = 200
+        headers = {"content-encoding": "gzip", "content-length": "999"}
+        request = httpx.Request("GET", "https://example.com/robots.txt")
+        closed = False
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.closed = True
+        def iter_bytes(self):
+            # httpx iter_bytes yields already-decoded body bytes.
+            yield b"User-agent: *\nAllow: /"
+
+    streamed = StreamResponse()
+
+    class Client:
+        def stream(self, *args, **kwargs):
+            return streamed
+
+    crawler = Crawler(CrawlConfig(max_pages=1), client=Client(), sleep=lambda _: None)
+    response = crawler._bounded_get("https://example.com/robots.txt", timeout=5, max_bytes=100)
+    assert response.text == "User-agent: *\nAllow: /"
+    assert "content-encoding" not in response.headers
+    assert response.headers.get("content-length") == str(len(response.content))
+    assert streamed.closed is True

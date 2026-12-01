@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import shutil
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import pandas as pd
 import streamlit as st
 from webscout.crawler import Crawler
@@ -13,6 +14,7 @@ from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
+from webscout.json_normalizer import flag_duplicate_observations, normalize_json_payload
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -48,6 +50,7 @@ st.markdown('<p class="ws-section-kicker">01 / Research workspace</p>', unsafe_a
 st.markdown("### Define what you need to collect")
 st.write("Describe your research objective and provide public starting URLs. WebScout will build an extraction plan, collect permitted resources and organize the results for review.")
 st.info("Supported formats: HTML · PDF · Markdown (MD) · plain text (TXT) · PNG/JPEG/TIFF images · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
+st.warning("Use trusted public sources and documented APIs only. This hosted deployment validates public URLs before requests, but does not provide network-level egress isolation against every DNS-rebinding scenario. Keep JavaScript rendering off unless the source is trusted.")
 with st.sidebar:
     st.subheader("Crawl controls")
     max_pages = st.slider("Maximum pages", 1, 50, 10)
@@ -204,6 +207,33 @@ if records:
     st.markdown('<p class="ws-section-kicker">02 / Evidence and outputs</p>', unsafe_allow_html=True)
     st.subheader("Collection results")
     observations = [item for record in records for item in record.get("statistical_observations", [])]
+    json_records = [record for record in records if record.get("document_type") == "json"]
+    json_normalizations = [
+        (record, normalize_json_payload(
+            record.get("json_data"),
+            record.get("source_url", ""),
+            retrieval_metadata=record.get("provenance", {}),
+        ))
+        for record in json_records
+    ]
+    for _json_source, normalized_result in json_normalizations:
+        observations.extend(normalized_result.get("statistical_observations", []))
+    observations = flag_duplicate_observations(observations)
+
+    def api_endpoint_key(source_url: str) -> str:
+        parts = urlsplit(source_url)
+        query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key.lower() != "page"]
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+    api_page_coverage = {}
+    for source_record, normalized_result in json_normalizations:
+        endpoint_key = api_endpoint_key(source_record.get("source_url", ""))
+        page = normalized_result.get("pagination", {}).get("page") or 1
+        pages = normalized_result.get("pagination", {}).get("pages")
+        coverage = api_page_coverage.setdefault(endpoint_key, {"collected": set(), "pages": pages})
+        coverage["collected"].add(page)
+        if pages is not None:
+            coverage["pages"] = max(int(coverage["pages"] or 0), int(pages))
     html_page_records = [record for record in records if record.get("document_type") == "html"]
     schema_for_run = st.session_state.get("record_schema", {})
     generic_records = []
@@ -584,13 +614,96 @@ if records:
     with tabs[8]:
         if json_records:
             api_summary = [
-                {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
-                for record in json_records
+                {
+                    "Source URL": source.get("source_url", ""),
+                    "Title": source.get("title", ""),
+                    "Raw items": source.get("item_count", 0),
+                    "Normalization": normalized.get("normalization_method", ""),
+                    "Normalized records": len(normalized.get("normalized_records", [])),
+                    "Statistical observations": len(normalized.get("statistical_observations", [])),
+                    "Missing values": normalized.get("missing_value_count", 0),
+                    "Pages collected": (
+                        f"{len(api_page_coverage[api_endpoint_key(source.get('source_url', ''))]['collected'])}/"
+                        f"{api_page_coverage[api_endpoint_key(source.get('source_url', ''))]['pages']}"
+                        if api_page_coverage[api_endpoint_key(source.get('source_url', ''))].get("pages") is not None
+                        else "Not reported"
+                    ),
+                }
+                for source, normalized in json_normalizations
             ]
             st.dataframe(pd.DataFrame(api_summary), use_container_width=True, hide_index=True)
-            for index, record in enumerate(json_records, start=1):
-                with st.expander(f"JSON response {index}: {record.get('title') or record.get('source_url')}"):
+            for index, (record, normalized) in enumerate(json_normalizations, start=1):
+                with st.expander(f"JSON API {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
+                    st.markdown("**Normalization status**")
+                    st.write(f"{normalized.get('normalization_status')} · Method: {normalized.get('normalization_method')}")
+                    metadata = normalized.get("metadata") or {}
+                    if metadata:
+                        st.markdown("**Detected API metadata**")
+                        st.json(metadata)
+                    pagination = normalized.get("pagination") or {}
+                    if pagination:
+                        st.markdown("**Pagination**")
+                        st.json(pagination)
+                        endpoint_coverage = api_page_coverage.get(api_endpoint_key(record.get("source_url", "")), {})
+                        expected_pages = endpoint_coverage.get("pages")
+                        collected_pages = endpoint_coverage.get("collected", set())
+                        if expected_pages is not None and len(collected_pages) >= int(expected_pages):
+                            st.success(f"All {expected_pages} API page(s) reported by the source were collected.")
+                        elif pagination.get("has_more") is True:
+                            st.warning(
+                                f"Pagination remains incomplete: collected {len(collected_pages)} of "
+                                f"{expected_pages or 'an unknown number of'} pages. "
+                                "Check crawler logs and increase Maximum pages if the collection limit was reached."
+                            )
+                        elif pagination.get("has_more") is False:
+                            st.success("No additional API pages are reported by this response.")
+                    for warning in normalized.get("warnings", []):
+                        st.warning(warning)
+                    st.markdown("**Original JSON response**")
                     st.json(record.get("json_data"))
+                    normalized_rows = normalized.get("normalized_records", [])
+                    st.markdown(f"**Normalized records ({len(normalized_rows)})**")
+                    if normalized_rows:
+                        normalized_frame = pd.json_normalize(normalized_rows, sep=".")
+                        st.dataframe(normalized_frame, use_container_width=True, hide_index=True)
+                        a, b = st.columns(2)
+                        a.download_button(
+                            "Download normalized records (CSV)",
+                            normalized_frame.to_csv(index=False).encode("utf-8-sig"),
+                            f"webscout_json_records_{index}.csv",
+                            "text/csv",
+                            key=f"json_normalized_csv_{index}",
+                        )
+                        b.download_button(
+                            "Download normalized records (JSON)",
+                            json.dumps(normalized_rows, ensure_ascii=False, indent=2).encode("utf-8"),
+                            f"webscout_json_records_{index}.json",
+                            "application/json",
+                            key=f"json_normalized_json_{index}",
+                        )
+                    else:
+                        st.info("No repeated object collection was normalized. The original JSON remains available above.")
+                    observation_rows = normalized.get("statistical_observations", [])
+                    st.markdown(f"**Statistical observations ({len(observation_rows)})**")
+                    if observation_rows:
+                        observation_frame = pd.DataFrame(observation_rows)
+                        st.dataframe(observation_frame.drop(columns=["source_evidence"], errors="ignore"), use_container_width=True, hide_index=True)
+                        a, b = st.columns(2)
+                        a.download_button(
+                            "Download observations (CSV)",
+                            observation_frame.drop(columns=["source_evidence"], errors="ignore").to_csv(index=False).encode("utf-8-sig"),
+                            f"webscout_json_observations_{index}.csv",
+                            "text/csv",
+                            key=f"json_observations_csv_{index}",
+                        )
+                        b.download_button(
+                            "Download observations (JSON)",
+                            json.dumps(observation_rows, ensure_ascii=False, indent=2, default=str).encode("utf-8"),
+                            f"webscout_json_observations_{index}.json",
+                            "application/json",
+                            key=f"json_observations_json_{index}",
+                        )
+                    st.caption(f"Source evidence is retained per normalized record. Missing source values: {normalized.get('missing_value_count', 0)}.")
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
     with tabs[9]:
