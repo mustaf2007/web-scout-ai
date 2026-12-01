@@ -1,4 +1,6 @@
 from collections import deque
+
+import pytest
 from webscout.crawler import Crawler
 from webscout.models import CrawlConfig, ExtractionPlan
 
@@ -224,3 +226,73 @@ def test_rendered_dom_is_used_for_followup_link_discovery(monkeypatch):
                           render_javascript=True)
     assert len(records) == 2
     assert any(r.get("source_url") == "https://example.com/rendered-item" for r in records)
+
+
+class RobotsStatusClient:
+    def __init__(self, robots_status):
+        self.robots_status = robots_status
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append(url)
+        if url.endswith("robots.txt"):
+            class Robots:
+                def __init__(self, status):
+                    self.status_code = status
+                    self.text = ""
+            return Robots(self.robots_status)
+        return FakeResponse()
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403, 405, 429, 451, 500, 502, 503])
+def test_unavailable_or_ambiguous_robots_response_fails_closed(monkeypatch, status_code):
+    import webscout.crawler as crawler_module
+
+    monkeypatch.setattr(
+        crawler_module,
+        "validate_public_url",
+        lambda value: value if value.endswith("/") else value + "/",
+    )
+    client = RobotsStatusClient(status_code)
+    crawler = Crawler(
+        CrawlConfig(max_pages=1, max_depth=0),
+        client=client,
+        sleep=lambda _: None,
+    )
+
+    records = crawler.run(
+        ["https://example.com/"],
+        ExtractionPlan(fields=["title"]),
+    )
+
+    assert records == []
+    assert client.calls == ["https://example.com/robots.txt"]
+    assert any(
+        f"HTTP {status_code}" in entry and "paused" in entry
+        for entry in crawler.logs
+    )
+
+
+@pytest.mark.parametrize("status_code", [404, 410])
+def test_missing_robots_resource_allows_separate_target_check(monkeypatch, status_code):
+    import webscout.crawler as crawler_module
+
+    monkeypatch.setattr(
+        crawler_module,
+        "validate_public_url",
+        lambda value: value if value.endswith("/") else value + "/",
+    )
+    client = RobotsStatusClient(status_code)
+    crawler = Crawler(
+        CrawlConfig(max_pages=1, max_depth=0),
+        client=client,
+        sleep=lambda _: None,
+    )
+
+    records = crawler.run(
+        ["https://example.com/"],
+        ExtractionPlan(fields=["title"]),
+    )
+
+    assert len(records) == 1
+    assert client.calls == ["https://example.com/robots.txt", "https://example.com/"]
