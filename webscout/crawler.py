@@ -59,6 +59,63 @@ class Crawler:
         self._sitemap_cache: dict[str, list[str]] = {}
         self.logs: list[str] = []
 
+    def _bounded_get(self, url: str, *, timeout: float, max_bytes: int | None = None):
+        """Read an HTTP response incrementally and stop at the configured byte budget."""
+        limit = max_bytes if max_bytes is not None else self.config.max_response_bytes
+        if limit < 1:
+            raise ValueError("max_bytes must be positive")
+        client = self._client
+        stream = getattr(client, "stream", None)
+        if callable(stream):
+            chunks: list[bytes] = []
+            buffered = 0
+            received = 0
+            oversized = False
+            with stream("GET", url, timeout=timeout, follow_redirects=False) as response:
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    received += len(chunk)
+                    remaining = limit - buffered
+                    if len(chunk) > remaining:
+                        if remaining > 0:
+                            chunks.append(chunk[:remaining])
+                            buffered += remaining
+                        oversized = True
+                        break
+                    chunks.append(chunk)
+                    buffered += len(chunk)
+                body = b"".join(chunks)
+                result = httpx.Response(
+                    status_code=response.status_code,
+                    headers=response.headers,
+                    content=body,
+                    request=response.request,
+                )
+            result.extensions["webscout_oversized"] = oversized
+            result.extensions["webscout_bytes_read"] = received
+            return result
+
+        # Compatibility path for small deterministic fake clients used in tests.
+        # Production httpx.Client always uses the streaming path above.
+        response = client.get(url, timeout=timeout, follow_redirects=False)
+        content = getattr(response, "content", b"")
+        if len(content) <= limit:
+            return response
+        result = httpx.Response(
+            status_code=response.status_code,
+            headers=response.headers,
+            content=content[:limit],
+            request=httpx.Request("GET", url),
+        )
+        result.extensions["webscout_oversized"] = True
+        result.extensions["webscout_bytes_read"] = len(content)
+        return result
+
+    @staticmethod
+    def _response_oversized(response) -> bool:
+        return bool(getattr(response, "extensions", {}).get("webscout_oversized", False))
+
     def _robots_allowed(self, url: str) -> bool:
         if not self.config.obey_robots:
             return True
@@ -70,12 +127,15 @@ class Crawler:
             parser.set_url(robots_url)
             self._sitemap_cache[origin] = []
             try:
-                response = self._client.get(
+                response = self._bounded_get(
                     robots_url,
                     timeout=min(self.config.timeout_seconds, 8.0),
-                    follow_redirects=False,
+                    max_bytes=256_000,
                 )
-                if response.status_code == 200:
+                if self._response_oversized(response):
+                    parser.parse(["User-agent: *", "Disallow: /"])
+                    self.logs.append(f"Robots.txt response exceeded 256000 bytes for {origin}; host paused for safety.")
+                elif response.status_code == 200:
                     lines = response.text.splitlines()
                     parser.parse(lines)
                     self._sitemap_cache[origin] = [
@@ -130,11 +190,14 @@ class Crawler:
                 if not self._robots_allowed(safe_sitemap):
                     self.logs.append(f"Robots.txt disallowed sitemap: {safe_sitemap}")
                     continue
-                response = self._client.get(
+                response = self._bounded_get(
                     safe_sitemap,
                     timeout=self.config.timeout_seconds,
-                    follow_redirects=False,
                 )
+                if self._response_oversized(response):
+                    self.logs.append(f"Skipped oversized sitemap response: {safe_sitemap}")
+                    self._sleep(self.config.delay_seconds)
+                    continue
                 if response.status_code != 200:
                     category, guidance = classify_http_response(response.status_code)
                     self.logs.append(
@@ -224,7 +287,7 @@ class Crawler:
                     self.logs.append(f"Robots.txt disallowed: {url}")
                     continue
                 try:
-                    response = client.get(url, timeout=self.config.timeout_seconds, follow_redirects=False)
+                    response = self._bounded_get(url, timeout=self.config.timeout_seconds)
                     if response.is_redirect:
                         target = str(response.headers.get("location", ""))
                         if not target:
@@ -237,7 +300,7 @@ class Crawler:
                         if not self._robots_allowed(safe_target):
                             self.logs.append(f"Redirect destination disallowed by robots.txt: {safe_target}")
                             continue
-                        response = client.get(safe_target, timeout=self.config.timeout_seconds, follow_redirects=False)
+                        response = self._bounded_get(safe_target, timeout=self.config.timeout_seconds)
                         url = safe_target
 
                     if response.status_code >= 300:
@@ -267,6 +330,13 @@ class Crawler:
                         self._sleep(self.config.delay_seconds)
                         continue
                     response.raise_for_status()
+                    if self._response_oversized(response):
+                        bytes_read = response.extensions.get("webscout_bytes_read", self.config.max_response_bytes)
+                        self.logs.append(
+                            f"Skipped oversized response after reading more than {self.config.max_response_bytes} bytes "
+                            f"(observed at least {bytes_read} bytes): {url}"
+                        )
+                        continue
                     content_type = response.headers.get("content-type", "").lower()
                     is_pdf = "application/pdf" in content_type or urlsplit(url).path.lower().endswith(".pdf") or response.content.startswith(b"%PDF-")
                     if len(response.content) > self.config.max_response_bytes:
