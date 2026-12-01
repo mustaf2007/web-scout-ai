@@ -173,3 +173,13 @@ annual_value: GDP, gross domestic product
 After collection, the **Universal records** tab displays generic repeated HTML card/list items with source URL, evidence text, evidence hash and record ID. Export as CSV or JSON. This workflow is separate from statistical time-series observation extraction.
 
 Current scope: this UI integration extracts repeated structures from HTML pages only, using a repeated sibling tag/class signature. It does not yet extract arbitrary records from PDF, Office, CSV, XML or JSON internals, and does not support every page layout. When JavaScript rendering is enabled, the rendered HTML is also used for link/feed discovery. Verify all extracted fields against source evidence.
+
+
+### Additional HTML record formats
+
+The universal record workflow also recognizes two additional structured HTML patterns:
+
+- **HTML data tables:** header rows are mapped to user-defined schema aliases, and each data row becomes a record.
+- **JSON-LD arrays:** repeated objects in JSON-LD scripts, including objects inside `@graph`, become records.
+
+Each output retains source URL, evidence text/hash, a stable record identifier and an extraction-method label (`html_table` or `json_ld`). These deterministic parsers are bounded and conservative. They do not infer missing values, and nested JSON-LD relationships beyond shallow scalar fields are not fully normalized. Review the evidence before using results.

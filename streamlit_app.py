@@ -11,7 +11,7 @@ from webscout.models import CrawlConfig
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
-from webscout.records import extract_repeated_records
+from webscout.records import extract_html_records
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -228,7 +228,7 @@ if records:
     generic_records = []
     for page in html_page_records:
         html_source = page.get("_rendered_html") or page.get("_source_html") or ""
-        generic_records.extend(extract_repeated_records(
+        generic_records.extend(extract_html_records(
             html_source,
             page.get("source_url", ""),
             schema=schema_for_run,
@@ -291,7 +291,7 @@ if records:
         b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
-        st.caption("Separate from statistical observations. Deterministic extraction currently targets repeated HTML card/list structures. Verify each field against its evidence.")
+        st.caption("Separate from statistical observations. Deterministic extraction supports repeated HTML cards/lists, data tables and JSON-LD object arrays. Verify each field against its evidence.")
         if generic_records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))
@@ -299,7 +299,7 @@ if records:
             st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
             st.download_button("Download universal records (JSON)", json.dumps(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
-            st.info("No repeated HTML card/list structures were detected. Try a page that visibly contains at least two similar items.")
+            st.info("No repeated HTML cards/lists, tabular rows or JSON-LD object arrays were detected. This does not mean the page contains no useful information.")
 
     with tabs[2]:
         if observations:

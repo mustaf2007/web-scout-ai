@@ -1,6 +1,7 @@
 """Generic repeated-record extraction for arbitrary public HTML pages."""
 from __future__ import annotations
 import hashlib
+import json
 import re
 from collections import defaultdict
 from typing import Mapping, Sequence
@@ -139,4 +140,207 @@ def extract_repeated_records(
             output.append(record)
             if len(output) >= max_records:
                 return output
+    return output
+
+
+def _safe_field_name(value: str) -> str:
+    name = re.sub(r"[^a-zA-Z0-9_]+", "_", value.strip().lower()).strip("_")
+    if not name or not name[0].isalpha():
+        return ""
+    return name[:60]
+
+
+def _normalised_alias(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+def _map_structured_fields(values: Mapping[str, object], schema: Mapping[str, Sequence[str]]) -> dict:
+    aliases = {key: tuple(value) for key, value in DEFAULT_ALIASES.items()}
+    aliases.update({key: tuple(value) for key, value in schema.items()})
+    normalised = {_normalised_alias(str(key)): value for key, value in values.items()}
+    mapped: dict = {}
+    for field, names in aliases.items():
+        for alias in names:
+            candidate = normalised.get(_normalised_alias(alias))
+            if candidate is not None and str(candidate).strip():
+                mapped[field] = candidate
+                break
+    for key, value in values.items():
+        field = _safe_field_name(str(key))
+        if field and field not in mapped and value is not None and str(value).strip():
+            mapped[field] = value
+    return mapped
+
+
+def _attach_provenance(record: dict, source_url: str, evidence: str, method: str) -> dict:
+    evidence = _normalise(evidence)[:4000]
+    record["source_url"] = source_url
+    record["evidence_text"] = evidence
+    record["evidence_hash"] = hashlib.sha256(evidence.encode("utf-8")).hexdigest()
+    fingerprint = hashlib.sha256(
+        (source_url + "|" + str(record.get("url", "")) + "|" +
+         str(record.get("title", "")) + "|" + record["evidence_hash"]).encode("utf-8")
+    ).hexdigest()
+    record["record_id"] = fingerprint[:20]
+    record["extraction_method"] = method
+    return record
+
+
+def extract_table_records(
+    html: str,
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    min_records: int = 2,
+    max_records: int = 200,
+) -> list[dict]:
+    """Convert HTML data tables into records using header-to-field mapping."""
+    if min_records < 2:
+        raise ValueError("min_records must be at least 2")
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    soup = BeautifulSoup(html, "html.parser")
+    output: list[dict] = []
+    seen: set[str] = set()
+    for table_index, table in enumerate(soup.find_all("table")[:50]):
+        rows = []
+        for row in table.find_all("tr"):
+            cells = row.find_all(["th", "td"])
+            values = [_normalise(cell.get_text(" ", strip=True)) for cell in cells]
+            if values and any(values):
+                rows.append(values)
+        if len(rows) < min_records + 1:
+            continue
+        header_index = next((i for i, row in enumerate(rows[:3]) if any(
+            cell.name == "th" for cell in table.find_all("tr")[i].find_all(["th", "td"])
+        )), 0)
+        headers = rows[header_index]
+        data_rows = rows[header_index + 1:]
+        if len(headers) < 2:
+            continue
+        for row_index, values in enumerate(data_rows):
+            if len(values) < 2 or not any(values):
+                continue
+            raw = {headers[i]: values[i] for i in range(min(len(headers), len(values))) if headers[i]}
+            if not raw:
+                continue
+            mapped = _map_structured_fields(raw, schema or {})
+            for key, value in raw.items():
+                field = _safe_field_name(key)
+                if field and field not in mapped:
+                    mapped[field] = value
+            caption = table.find("caption")
+            evidence = " | ".join(f"{key}: {value}" for key, value in raw.items())
+            mapped["table_title"] = _normalise(caption.get_text(" ", strip=True)) if caption else ""
+            record = _attach_provenance(mapped, source_url, evidence, "html_table")
+            if record["evidence_hash"] in seen:
+                continue
+            seen.add(record["evidence_hash"])
+            output.append(record)
+            if len(output) >= max_records:
+                return output
+    return output
+
+
+def _jsonld_objects(value: object, *, depth: int = 0):
+    if depth > 8:
+        return
+    if isinstance(value, list):
+        dict_items = [item for item in value if isinstance(item, dict)]
+        if len(dict_items) >= 2:
+            yield from dict_items
+        for item in value:
+            yield from _jsonld_objects(item, depth=depth + 1)
+    elif isinstance(value, dict):
+        for child in value.values():
+            yield from _jsonld_objects(child, depth=depth + 1)
+
+
+def _jsonld_scalar_fields(item: Mapping[str, object]) -> dict[str, object]:
+    fields: dict[str, object] = {}
+    for key, value in item.items():
+        if isinstance(value, (str, int, float, bool)):
+            fields[str(key)] = value
+        elif isinstance(value, dict):
+            for nested_key, nested_value in value.items():
+                if isinstance(nested_value, (str, int, float, bool)):
+                    fields[f"{key}_{nested_key}"] = nested_value
+        elif isinstance(value, list):
+            scalar_values = [str(part) for part in value if isinstance(part, (str, int, float))]
+            if scalar_values:
+                fields[str(key)] = ", ".join(scalar_values[:20])
+    return fields
+
+
+def extract_jsonld_records(
+    html: str,
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    min_records: int = 2,
+    max_records: int = 200,
+) -> list[dict]:
+    """Extract arrays of JSON-LD objects (including @graph/ItemList) as records."""
+    if min_records < 2:
+        raise ValueError("min_records must be at least 2")
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    soup = BeautifulSoup(html, "html.parser")
+    output: list[dict] = []
+    seen: set[str] = set()
+    examined = 0
+    for script in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
+        raw = script.string or script.get_text()
+        if not raw or len(raw) > 2_000_000:
+            continue
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        for item in _jsonld_objects(payload):
+            examined += 1
+            if examined > 2000:
+                return output
+            values = _jsonld_scalar_fields(item)
+            if not values:
+                continue
+            mapped = _map_structured_fields(values, schema or {})
+            evidence = json.dumps(item, ensure_ascii=False, sort_keys=True, default=str)
+            record = _attach_provenance(mapped, source_url, evidence, "json_ld")
+            if record["evidence_hash"] in seen:
+                continue
+            seen.add(record["evidence_hash"])
+            output.append(record)
+            if len(output) >= max_records:
+                return output
+    return output
+
+
+def extract_html_records(
+    html: str,
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    min_records: int = 2,
+    max_records: int = 200,
+) -> list[dict]:
+    """Extract generic HTML records from repeated cards, tables and JSON-LD arrays."""
+    extractors = (
+        extract_repeated_records,
+        extract_table_records,
+        extract_jsonld_records,
+    )
+    output: list[dict] = []
+    seen: set[str] = set()
+    for extractor in extractors:
+        remaining = max_records - len(output)
+        if remaining <= 0:
+            break
+        for record in extractor(
+            html, source_url, schema=schema, min_records=min_records, max_records=remaining
+        ):
+            fingerprint = record.get("evidence_hash") or record.get("record_id")
+            if fingerprint not in seen:
+                seen.add(fingerprint)
+                output.append(record)
     return output
