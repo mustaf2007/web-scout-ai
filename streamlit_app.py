@@ -11,7 +11,7 @@ from webscout.models import CrawlConfig
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
-from webscout.records import extract_html_records, extract_pdf_table_records
+from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -237,12 +237,41 @@ if records:
         ))
     pdf_document_records = [record for record in records if record.get("document_type") == "pdf"]
     for document in pdf_document_records:
+        if len(generic_records) >= 2000:
+            break
         generic_records.extend(extract_pdf_table_records(
             document.get("pdf_tables", []),
             document.get("source_url", ""),
             schema=schema_for_run,
             document_title=document.get("title", ""),
-            max_records=max(0, 2000 - len(generic_records)),
+            max_records=2000 - len(generic_records),
+        ))
+    tabular_documents = [record for record in records if record.get("document_type") in {"csv", "xlsx", "docx", "pptx"}]
+    for document in tabular_documents:
+        if len(generic_records) >= 2000:
+            break
+        document_type = document.get("document_type", "")
+        tables = []
+        if document_type == "csv":
+            tables = [{"rows": document.get("tables", [[]])[0], "title": "CSV data"}]
+        elif document_type == "xlsx":
+            tables = [{"rows": sheet.get("rows", []), "sheet_name": sheet.get("title", "")}
+                      for sheet in document.get("sheets", [])]
+        elif document_type == "docx":
+            tables = [{"rows": table, "title": f"Word table {index + 1}"}
+                      for index, table in enumerate(document.get("tables", []))]
+        elif document_type == "pptx":
+            for slide in document.get("slides", []):
+                for element in slide.get("elements", []):
+                    if isinstance(element, dict) and isinstance(element.get("table"), list):
+                        tables.append({"rows": element["table"], "slide_number": slide.get("slide")})
+        generic_records.extend(extract_office_table_records(
+            tables,
+            document.get("source_url", ""),
+            schema=schema_for_run,
+            document_title=document.get("title", ""),
+            document_type=document_type,
+            max_records=2000 - len(generic_records),
         ))
     generic_records = generic_records[:2000]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
@@ -300,7 +329,7 @@ if records:
         b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
-        st.caption("Separate from statistical observations. Supports repeated HTML cards/lists, HTML tables, JSON-LD arrays and extracted PDF text-layer tables. Scanned-PDF OCR table candidates remain review-only.")
+        st.caption("Separate from statistical observations. Supports repeated HTML cards/lists, HTML tables, JSON-LD arrays, PDF text-layer tables, and explicit CSV, Excel and Office tables. Scanned-PDF OCR table candidates remain review-only.")
         if generic_records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))
@@ -308,7 +337,7 @@ if records:
             st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
             st.download_button("Download universal records (JSON)", json.dumps(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
-            st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or PDF text-layer tables were detected. This does not mean the source contains no useful information.")
+            st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
 
     with tabs[2]:
         if observations:

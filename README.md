@@ -188,3 +188,8 @@ Each output retains source URL, evidence text/hash, a stable record identifier a
 ### PDF text-layer table records
 
 The Universal records workflow can convert tables already extracted from PDF text layers into generic records. PDF page and table indices are retained alongside the document title, source URL and evidence hash. User-defined schema aliases are applied to table headers. This is separate from OCR-derived table candidates: OCR candidates remain review-only and are not automatically promoted to verified records. Complex merged cells, multi-row headers and irregular layouts may require manual review.
+
+
+### CSV, Excel and Office table records
+
+The Universal records workflow maps explicit tabular rows from CSV files, Excel worksheets, Word tables and PowerPoint slide tables to the user-defined schema. Workbook sheet names and presentation slide numbers are retained where available, together with source URL, evidence excerpt/hash and record identifier. This increment does not infer records from free-form paragraphs, charts or slide prose; those require separate semantic extraction and review. Irregular or merged tables should be checked against the original document.

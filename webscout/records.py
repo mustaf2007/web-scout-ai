@@ -404,3 +404,51 @@ def extract_pdf_table_records(
             if len(output) >= max_records:
                 return output
     return output
+
+
+
+def extract_office_table_records(
+    tables: Sequence[Mapping[str, object]],
+    source_url: str,
+    *,
+    schema: Mapping[str, Sequence[str]] | None = None,
+    document_title: str = "",
+    document_type: str = "document",
+    max_records: int = 500,
+) -> list[dict]:
+    """Extract schema-mapped records from CSV, spreadsheet and Office tables.
+
+    Each table mapping contains rows and may include sheet_name, slide_number,
+    table_index or table_title. Only explicit tabular rows are promoted.
+    """
+    if document_type not in {"csv", "xlsx", "docx", "pptx"}:
+        raise ValueError("Unsupported tabular document type.")
+    if max_records < 1:
+        raise ValueError("max_records must be positive")
+    output: list[dict] = []
+    for index, table in enumerate(tables[:100]):
+        rows = table.get("rows", [])
+        if not isinstance(rows, (list, tuple)):
+            continue
+        extracted = extract_pdf_table_records(
+            [{"rows": rows, "table_index": index}],
+            source_url,
+            schema=schema,
+            document_title=str(table.get("title") or table.get("sheet_name") or document_title),
+            max_records=max_records - len(output),
+        )
+        for record in extracted:
+            record.pop("source_page", None)
+            record["source_table_index"] = index
+            record["source_document_title"] = document_title[:300]
+            record["source_sheet"] = str(table.get("sheet_name", ""))[:200]
+            record["source_slide"] = int(table.get("slide_number", 0) or 0) or None
+            record["extraction_method"] = f"{document_type}_table"
+            record["record_id"] = hashlib.sha256(
+                (record["record_id"] + "|" + document_type + "|" + str(index) + "|" +
+                 record["source_sheet"] + "|" + str(record["source_slide"])).encode("utf-8")
+            ).hexdigest()[:20]
+            output.append(record)
+            if len(output) >= max_records:
+                return output
+    return output
