@@ -13,6 +13,8 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
     description = description_tag.get("content", "").strip() if description_tag else ""
     page_headings = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
     result: dict = {"source_url": url, "document_type": "html"}
+    extraction_warnings: list[str] = []
+    is_truncated = False
     if "title" in fields:
         result["title"] = title
     if "description" in fields:
@@ -20,10 +22,22 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
     if "headings" in fields:
         result["headings"] = page_headings
     if "text" in fields:
-        result["text"] = " ".join(soup.get_text(" ", strip=True).split())[:30_000]
+        normalized_text = " ".join(soup.get_text(" ", strip=True).split())
+        if len(normalized_text) > 30_000:
+            is_truncated = True
+            extraction_warnings.append("HTML page text was capped at 30,000 characters.")
+        result["text"] = normalized_text[:30_000]
     if "links" in fields:
-        result["links"] = [urljoin(url, a.get("href")) for a in soup.find_all("a", href=True)][:200]
-    table_nodes = soup.find_all("table")[:20]
+        link_nodes = soup.find_all("a", href=True)
+        if len(link_nodes) > 200:
+            is_truncated = True
+            extraction_warnings.append("HTML link output was capped at 200 links.")
+        result["links"] = [urljoin(url, a.get("href")) for a in link_nodes[:200]]
+    all_table_nodes = soup.find_all("table")
+    if len(all_table_nodes) > 20:
+        is_truncated = True
+        extraction_warnings.append("HTML table output was capped at 20 tables.")
+    table_nodes = all_table_nodes[:20]
     raw_tables = [
         [[cell.get_text(" ", strip=True) for cell in row.find_all(["th", "td"])] for row in table.find_all("tr")]
         for table in table_nodes
@@ -65,7 +79,17 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
             "source_section": current_section,
             "source_block": len(narrative_segments) + 1,
         })
+    if len(narrative_segments) > 10000:
+        is_truncated = True
+        extraction_warnings.append("HTML narrative segment output was capped at 10,000 segments.")
+    if any(len(item["text"]) >= 4000 for item in narrative_segments):
+        extraction_warnings.append("One or more HTML narrative segments may have been capped at 4,000 characters.")
+        is_truncated = True
     result["narrative_segments"] = narrative_segments[:10000]
+    result["extraction_status"] = "completed_with_warnings" if extraction_warnings else "completed"
+    result["completeness_status"] = "partial" if is_truncated else "complete"
+    result["is_truncated"] = is_truncated
+    result["extraction_warnings"] = extraction_warnings
     if "canonical" in fields:
         canonical = soup.find("link", rel="canonical")
         result["canonical"] = urljoin(url, canonical.get("href")) if canonical and canonical.get("href") else url
