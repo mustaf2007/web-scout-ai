@@ -233,3 +233,27 @@ The public-source suite respects robots.txt. The W3C PNG specification URL used 
 4. **Hosted deployment:** the hosted Streamlit app has not been verified end-to-end as part of this follow-up.
 
 **Updated verdict: PARTIALLY VERIFIED.** The tested extraction paths have stronger automated and live-source evidence, but unrestricted public-web collection and production security are not certified.
+
+### Verification refresh — 2026-12-02 (latest feature branch head)
+
+This refresh supersedes the earlier five-source/older-run figures above.
+
+- Generic JSON API field mapping is wired into the Streamlit Advanced settings, with validation before normalization.
+- Generic JSON pagination follows only explicit same-origin absolute or origin-relative next URLs; opaque cursors and guessed page parameters remain unsupported.
+- Completeness and truncation metadata are surfaced across the instrumented parser families and in the results workspace. A complete flag is parser-level evidence only, not proof that a remote source exposed all records.
+- CSV extension routing now handles a .csv resource served as generic text/plain.
+- The crawler advertises JSON and GitHub vendor JSON media types in its HTTP Accept header after a live GitHub REST API test exposed an HTTP 415 interoperability issue.
+
+Latest verified feature branch head: fc8949aabea00d7be87cb2513b1b006ac2d423f7.
+
+- Standard CI: **204 passed, 9 skipped** — https://github.com/mustaf2007/web-scout-ai/actions/runs/46872319058
+- Public-source live suite: **6 passed** (HTML, XML, CSV, JSON fixture, JSON REST API and PDF) — https://github.com/mustaf2007/web-scout-ai/actions/runs/46872313902
+- World Bank live suite: **3 passed** — https://github.com/mustaf2007/web-scout-ai/actions/runs/46872313960
+
+The standard-suite skips are opt-in network integration tests. In the World Bank workflow, the six public-source tests are skipped because that workflow enables only the World Bank suite. The independent public-source workflow passed all six cases. These are bounded smoke tests, not a representative survey of the public web.
+
+### Security follow-up
+
+The current safety module, HTTP crawler and browser renderer perform application-level URL/DNS/robots checks. They do not pin DNS answers to the actual connection or enforce a network egress boundary. This cannot be closed reliably by URL parsing alone. A deployment checklist was added at docs/deployment-network-security-hardening.md; it specifies the isolation, connection-time destination controls and acceptance tests required before accepting arbitrary untrusted URLs. No firewall, proxy, hosted deployment or infrastructure control was configured or certified by this repository change.
+
+**Current verdict remains PARTIALLY VERIFIED.** Do not describe WebScout as universally reliable, production-certified, or safe for unrestricted untrusted URLs. No merge or deployment was performed.
