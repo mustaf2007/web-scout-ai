@@ -40,3 +40,37 @@ def test_parse_record_schema_enforces_custom_field_limit():
 
 def test_parse_record_schema_returns_empty_mapping_for_blank_input():
     assert parse_record_schema("") == {}
+
+
+from webscout.schema import parse_json_field_mapping
+
+
+def test_parse_json_field_mapping_accepts_explicit_dotted_paths():
+    assert parse_json_field_mapping(
+        '{"indicator":"series.name","geography":"country.label","year":"period","value":"amount"}'
+    ) == {
+        "indicator": "series.name",
+        "geography": "country.label",
+        "year": "period",
+        "value": "amount",
+    }
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        "[]",
+        '{"unknown_field":"value"}',
+        '{"value":""}',
+        '{"value":"../private"}',
+        '{"value":123}',
+    ],
+)
+def test_parse_json_field_mapping_rejects_invalid_definitions(raw):
+    with pytest.raises(ValueError):
+        parse_json_field_mapping(raw)
+
+
+def test_parse_json_field_mapping_returns_empty_for_blank_input():
+    assert parse_json_field_mapping("") == {}
