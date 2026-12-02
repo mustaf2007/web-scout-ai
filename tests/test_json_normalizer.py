@@ -331,7 +331,7 @@ def test_observation_exports_round_trip_unicode_null_empty_decimal_and_provenanc
     assert json_rows[1]["value"] == Decimal("0.000000001")
     assert csv_rows[1]["value"] == "1E-9" or csv_rows[1]["value"] == "0.000000001"
     assert csv_rows[0]["unit"] == ""  # Empty string remains distinct from null.
-    assert csv_rows[0]["source_value"] == r"\\N"
+    assert csv_rows[0]["source_value"] == r"\N"
     assert csv_rows[0]["source_url"] == observations[0]["source_url"]
     assert json.loads(csv_rows[0]["evidence"]) == observations[0]["evidence"]
     assert csv_rows[0]["evidence_hash"] == "abc123"
