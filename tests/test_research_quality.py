@@ -3,6 +3,7 @@ from webscout.research_quality import (
     classify_research_record,
     deduplicate_research_records,
     infer_publication_date,
+    prioritize_urls_by_date,
 )
 
 
@@ -56,3 +57,26 @@ def test_coverage_report_includes_zero_years_and_unknown_dates_without_claiming_
     assert report["records_by_publication_year"] == {"2020": 1, "2021": 0, "2022": 0}
     assert report["records_with_unknown_publication_date"] == 1
     assert "do not measure undiscovered URLs" in report["scope_note"]
+
+
+
+def test_date_prioritisation_puts_in_window_first_and_retains_unknown_and_out_of_window():
+    urls = [
+        "https://example.org/2018/05/01/old/",
+        "https://example.org/archive/undated/",
+        "https://example.org/2022/10/04/in-window/",
+        "https://example.org/2020/01/01/in-window/",
+    ]
+    ordered, diagnostics = prioritize_urls_by_date(
+        urls, start_date="2020-01-01", end_date="2022-12-31"
+    )
+    assert ordered == [urls[2], urls[3], urls[1], urls[0]]
+    assert [item["date_scope"] for item in diagnostics] == [
+        "outside_window", "unknown_date", "in_window", "in_window"
+    ]
+
+
+def test_date_prioritisation_rejects_invalid_or_reversed_window():
+    import pytest
+    with pytest.raises(ValueError):
+        prioritize_urls_by_date([], start_date="2025-01-01", end_date="2024-12-31")
