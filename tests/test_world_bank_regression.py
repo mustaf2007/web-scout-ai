@@ -56,6 +56,7 @@ def test_somalia_world_bank_regression_has_66_continuous_observations():
     assert result["normalization_method"] == "world_bank_api"
     assert result["raw_record_count"] == 66
     assert len(observations) == 66
+    assert {row["quality_status"] for row in observations} == {"needs_review"}
     assert [row["year"] for row in observations] == list(range(1960, 2026))
     assert all(row["source_url"] == WB_URL for row in observations)
     assert all(row["evidence_hash"] and row["record_id"] for row in observations)
@@ -186,3 +187,21 @@ def test_collection_summary_includes_json_observations_once():
 
     assert len(observations) == 66
     assert len({row["record_id"] for row in observations}) == 66
+
+
+
+def test_csv_export_distinguishes_null_from_blank_source_fields():
+    fixture = json.loads(_world_bank_fixture(), parse_float=Decimal)
+    fixture[1][0]["value"] = None
+    raw_payload = json.dumps(fixture, default=str)
+    observations = normalize_json_payload(raw_payload, WB_URL)["statistical_observations"]
+
+    csv_rows = list(csv.DictReader(io.StringIO(observations_to_csv(observations))))
+    json_rows = json.loads(observations_to_json(observations))
+
+    assert csv_rows[0]["value"] == r"\N"
+    assert csv_rows[0]["unit"] == ""
+    assert csv_rows[0]["observation_status"] == ""
+    assert json_rows[0]["value"] is None
+    assert json_rows[0]["unit"] == ""
+    assert json_rows[0]["observation_status"] == ""
