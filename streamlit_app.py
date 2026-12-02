@@ -10,7 +10,7 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
-from webscout.exports import records_to_csv
+from webscout.exports import records_to_csv, records_to_tsv
 from webscout.quality import summarize_collection_quality
 from webscout.research_quality import analyze_research_records, build_coverage_report, extract_requested_year_window
 from webscout.planner import build_plan
@@ -601,6 +601,7 @@ if records:
                     st.caption("Duplicate candidates remain in the dataset and exports until a reviewer decides whether they represent the same item.")
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
             st.download_button("Download universal records (CSV)", records_to_csv(generic_records).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
+            st.download_button("Download universal records (TSV)", records_to_tsv(generic_records).encode("utf-8"), "webscout_universal_records.tsv", "text/tab-separated-values", use_container_width=True)
             st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
             st.info("No supported universal records or repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
