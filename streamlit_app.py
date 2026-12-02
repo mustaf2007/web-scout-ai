@@ -378,7 +378,7 @@ if records:
     q1.metric("Validated", statuses.get("validated", 0))
     q2.metric("Needs review", statuses.get("needs_review", 0))
     q3.metric("Incomplete", statuses.get("incomplete", 0))
-    missing_observation_values = sum(item.get("source_value") is None for item in observations)
+    missing_observation_values = sum(item.get("source_value", item.get("value")) is None for item in observations)
     duplicate_observations = sum(
         any("Duplicate country-indicator-year" in warning for warning in item.get("quality_warnings", []))
         for item in observations
