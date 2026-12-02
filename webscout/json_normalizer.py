@@ -481,7 +481,7 @@ def normalize_json_payload(
                     })
             if examined > max_records:
                 break
-        observations = generic_observations
+        observations = flag_duplicate_observations(generic_observations)
         missing_count = sum(
             value is None for record in normalized for value in record.get("fields", {}).values()
         )
