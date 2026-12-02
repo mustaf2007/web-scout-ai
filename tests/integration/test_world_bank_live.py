@@ -91,9 +91,9 @@ def test_live_world_bank_endpoint_crawls_all_pages_normalizes_and_exports(url):
         assert csv_row["evidence_hash"] == json_row["evidence_hash"]
         assert csv_row["record_id"] == json_row["record_id"]
         assert csv_row["extraction_method"] == json_row["extraction_method"]
-        assert csv_row["unit"] == (r"\\N" if json_row["unit"] is None else json_row["unit"])
+        assert csv_row["unit"] == (r"\N" if json_row["unit"] is None else json_row["unit"])
         assert csv_row["observation_status"] == (
-            r"\\N" if json_row["observation_status"] is None else json_row["observation_status"]
+            r"\N" if json_row["observation_status"] is None else json_row["observation_status"]
         )
         if json_row["source_value"] is not None:
             assert json_row["value"] == json_row["source_value"]
