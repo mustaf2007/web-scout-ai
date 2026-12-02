@@ -31,7 +31,7 @@ def json_dumps_preserving_numbers(value: Any, *, ensure_ascii: bool = False, ind
             if not item.is_finite():
                 return None
             marker = f"__WEBSCOUT_DECIMAL_{len(decimal_tokens)}__"
-            decimal_tokens[marker] = format(item, "f")
+            decimal_tokens[marker] = str(item)
             return marker
         if isinstance(item, dict):
             return {key: prepare(child) for key, child in item.items()}
@@ -256,7 +256,7 @@ def _world_bank_observations(
             "value": numeric_value,
             "original_numeric_value": numeric_value,
             "source_value": raw_value,
-            "value_display": format(numeric_value, "f") if isinstance(numeric_value, Decimal) else (str(numeric_value) if numeric_value is not None else None),
+            "value_display": str(numeric_value) if isinstance(numeric_value, Decimal) else (str(numeric_value) if numeric_value is not None else None),
             "unit": item.get("unit"),
             "observation_status": item.get("obs_status"),
             "decimal": item.get("decimal"),
@@ -550,7 +550,7 @@ def observations_to_csv(observations: list[dict[str, Any]]) -> str:
         if value is None:
             return r"\N"
         if isinstance(value, Decimal):
-            return format(value, "f")
+            return str(value)
         if isinstance(value, (dict, list, tuple)):
             return json_dumps_preserving_numbers(value, ensure_ascii=False)
         if isinstance(value, bool):
