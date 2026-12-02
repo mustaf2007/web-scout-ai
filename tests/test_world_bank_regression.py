@@ -25,7 +25,7 @@ def _world_bank_fixture():
 def _source_export_rows():
     export_path = Path(__file__).parent / "fixtures" / "somalia_gdp_world_bank_export.tsv"
     with export_path.open(encoding="utf-8", newline="") as source:
-        return list(csv.DictReader(source, delimiter="\\t"))
+        return list(csv.DictReader(source, delimiter="\t"))
 
 
 def test_somalia_world_bank_regression_has_66_continuous_observations():
