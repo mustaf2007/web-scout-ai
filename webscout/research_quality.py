@@ -262,3 +262,51 @@ def extract_requested_year_window(goal: str) -> tuple[str, str] | None:
         first, last = last, first
     return f"{first:04d}-01-01", f"{last:04d}-12-31"
 
+def analyze_research_records(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    include_terms: Iterable[str] = (),
+    exclude_terms: Iterable[str] = (),
+    years: Iterable[int] = (),
+) -> dict[str, Any]:
+    """Annotate records and report duplicate candidates without deleting source rows.
+
+    This is the safe application-facing integration: classification is opt-in,
+    duplicate candidates remain visible, and coverage describes observed rows.
+    """
+    rows = [dict(row) for row in records]
+    include = [str(term).strip() for term in include_terms if str(term).strip()]
+    exclude = [str(term).strip() for term in exclude_terms if str(term).strip()]
+    classified = []
+    for row in rows:
+        if include or exclude:
+            classified.append(classify_research_record(
+                row, include_terms=include, exclude_terms=exclude
+            ))
+        else:
+            classified.append({
+                **row,
+                "classification_status": "not_classified",
+                "classification_evidence": {
+                    "include_matches": [],
+                    "exclude_matches": [],
+                    "reason": "No classification rules were configured.",
+                },
+            })
+    _deduplicated, duplicates = deduplicate_research_records(classified)
+    duplicate_indices = {item["record_index"]: item for item in duplicates}
+    annotated = []
+    for index, row in enumerate(classified):
+        duplicate = duplicate_indices.get(index)
+        annotated.append({
+            **row,
+            "duplicate_candidate": duplicate is not None,
+            "duplicate_evidence": duplicate,
+        })
+    return {
+        "records": annotated,
+        "duplicate_candidates": duplicates,
+        "coverage": build_coverage_report(annotated, years=years),
+        "classification_configured": bool(include or exclude),
+    }
+
