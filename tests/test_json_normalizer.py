@@ -148,6 +148,9 @@ def test_payload_limit_returns_warning_without_partial_silent_output():
     assert result["normalization_status"] == "limited"
     assert result["statistical_observations"] == []
     assert "exceeds normalization limit" in result["warnings"][0]
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert result["extraction_warnings"] == result["warnings"]
 
 
 def test_max_record_limit_is_explicit():
