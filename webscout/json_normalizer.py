@@ -236,21 +236,21 @@ def _world_bank_observations(
         ).hexdigest()[:20]
         country_id = country.get("id")
         country_iso3_code = item.get("countryiso3code")
-        source_organization = (
-            metadata.get("source_organization")
-            or metadata.get("organization")
-            or metadata.get("provider")
-        )
+        source_organization = metadata.get("source_organization")
+        if source_organization is None:
+            source_organization = metadata.get("organization")
+        if source_organization is None:
+            source_organization = metadata.get("provider")
         output.append({
-            "indicator": indicator.get("value") or indicator_code or "Unknown indicator",
-            "indicator_name": indicator.get("value") or indicator_code or "Unknown indicator",
+            "indicator": indicator.get("value"),
+            "indicator_name": indicator.get("value"),
             "indicator_code": indicator_code,
-            "country": country.get("value") or country_code or "Unknown country",
-            "country_name": country.get("value") or country_code or "Unknown country",
+            "country": country.get("value"),
+            "country_name": country.get("value"),
             "country_id": country_id,
             "country_iso3_code": country_iso3_code,
             "country_code": country_code,
-            "geography": country.get("value") or country_code,
+            "geography": country.get("value"),
             "year": year,
             "source_year": year_raw,
             "value": numeric_value,
