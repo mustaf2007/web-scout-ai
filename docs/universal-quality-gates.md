@@ -102,7 +102,9 @@ on collected repeated records:
   not silently remove them.
 - Coverage shows known publication dates, unknown dates and collected records
   by requested year when the research objective contains an explicit year
-  range.
+  range. Observed years outside the requested window are retained separately,
+  so out-of-scope pages are visible rather than silently omitted. A source-page
+  coverage panel is also available even when no repeated records were extracted.
 
 The coverage panel is scoped to extracted Universal Records. It does not
 represent every source page, every discovered URL, or full archive completeness.
