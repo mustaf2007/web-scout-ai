@@ -57,16 +57,20 @@ def _next_generic_api_url(record: dict) -> str | None:
     next_value = (normalized.get("pagination") or {}).get("next")
     if not isinstance(next_value, str) or not next_value.strip():
         return None
-    candidate = validate_public_url(urljoin(source_url, next_value.strip()))
+    raw_next = next_value.strip()
+    # A cursor token is not a URL. Only follow an explicit absolute HTTP(S)
+    # URL or an origin-relative path supplied by the API.
+    if not raw_next.startswith("/") and not raw_next.lower().startswith(("http://", "https://")):
+        return None
     source_parts = urlsplit(source_url)
-    next_parts = urlsplit(candidate)
+    resolved_parts = urlsplit(urljoin(source_url, raw_next))
     if (
-        next_parts.scheme != source_parts.scheme
-        or next_parts.hostname != source_parts.hostname
-        or next_parts.port != source_parts.port
+        resolved_parts.scheme != source_parts.scheme
+        or resolved_parts.hostname != source_parts.hostname
+        or resolved_parts.port != source_parts.port
     ):
         raise UnsafeURLError("Generic API pagination next URL must remain on the same origin.")
-    return candidate
+    return validate_public_url(urljoin(source_url, raw_next))
 
 
 class CrawlError(RuntimeError):
