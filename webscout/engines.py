@@ -433,7 +433,7 @@ def extract_response(
     elif mime in {"text/markdown", "text/x-markdown", "application/markdown"} or suffix in {".md", ".markdown"}:
         record = _markdown_record(content, source_url)
         method = "markdown"
-    elif mime == "text/plain" or suffix == ".txt":
+    elif (mime == "text/plain" and suffix != ".csv") or suffix == ".txt":
         record = _text_record(content, source_url)
         method = "plain-text"
     elif mime in {"text/csv", "application/csv"} or suffix == ".csv":
