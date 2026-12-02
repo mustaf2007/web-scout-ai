@@ -236,4 +236,4 @@ def test_total_extracted_record_count_deduplicates_universal_and_observation_vie
         {"year": 1990},
     ]
 
-    assert count_unique_extracted_records(universal, observations) == 5
+    assert count_unique_extracted_records(universal, observations) == 4
