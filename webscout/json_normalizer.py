@@ -6,10 +6,13 @@ and value context. The World Bank v2 response is the first explicit adapter.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import math
 import re
+from decimal import Decimal, InvalidOperation
 from collections import Counter
 from typing import Any, Mapping
 from urllib.parse import parse_qs, urlsplit
@@ -19,8 +22,31 @@ DEFAULT_MAX_BYTES = 10_000_000
 DEFAULT_MAX_RECORDS = 20_000
 
 
+def json_dumps_preserving_numbers(value: Any, *, ensure_ascii: bool = False, indent: int | None = None) -> str:
+    """Serialize Decimal values as JSON number tokens rather than quoted strings."""
+    decimal_tokens: dict[str, str] = {}
+
+    def prepare(item: Any) -> Any:
+        if isinstance(item, Decimal):
+            if not item.is_finite():
+                return None
+            marker = f"__WEBSCOUT_DECIMAL_{len(decimal_tokens)}__"
+            decimal_tokens[marker] = format(item, "f")
+            return marker
+        if isinstance(item, dict):
+            return {key: prepare(child) for key, child in item.items()}
+        if isinstance(item, (list, tuple)):
+            return [prepare(child) for child in item]
+        return item
+
+    encoded = json.dumps(prepare(value), ensure_ascii=ensure_ascii, indent=indent)
+    for marker, number in decimal_tokens.items():
+        encoded = encoded.replace(json.dumps(marker), number)
+    return encoded
+
+
 def _evidence(value: Any) -> tuple[str, str]:
-    raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    raw = json_dumps_preserving_numbers(value, ensure_ascii=False)
     return raw[:20_000], hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -64,22 +90,29 @@ def _world_bank_parts(payload: Any, source_url: str):
     return metadata, observations
 
 
-def _as_number(value: Any) -> float | int | None:
+def _as_number(value: Any) -> Decimal | int | None:
+    """Return an exact decimal representation; never apply source decimal metadata."""
     if value is None or isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)):
+    if isinstance(value, int):
         return value
+    if isinstance(value, Decimal):
+        return value if value.is_finite() else None
+    if isinstance(value, float):
+        try:
+            number = Decimal(str(value))
+        except InvalidOperation:
+            return None
+        return number if number.is_finite() else None
     if isinstance(value, str):
         raw = value.strip()
         if not raw:
             return None
         try:
-            number = float(raw)
-        except ValueError:
+            number = Decimal(raw)
+        except InvalidOperation:
             return None
-        if not math.isfinite(number):
-            return None
-        return int(number) if number.is_integer() else number
+        return number if number.is_finite() else None
     return None
 
 
@@ -198,22 +231,39 @@ def _world_bank_observations(
             row_warnings.append("Source value is not numeric; original value retained")
         if seen[key] > 1:
             row_warnings.append("Duplicate country-indicator-year key retained for manual review")
+        record_id = hashlib.sha256(
+            f"{source_url}|{index}|{evidence_hash}".encode("utf-8")
+        ).hexdigest()[:20]
+        country_id = country.get("id")
+        country_iso3_code = item.get("countryiso3code")
+        source_organization = (
+            metadata.get("source_organization")
+            or metadata.get("organization")
+            or metadata.get("provider")
+        )
         output.append({
             "indicator": indicator.get("value") or indicator_code or "Unknown indicator",
+            "indicator_name": indicator.get("value") or indicator_code or "Unknown indicator",
             "indicator_code": indicator_code,
             "country": country.get("value") or country_code or "Unknown country",
+            "country_name": country.get("value") or country_code or "Unknown country",
+            "country_id": country_id,
+            "country_iso3_code": country_iso3_code,
             "country_code": country_code,
             "geography": country.get("value") or country_code,
             "year": year,
             "source_year": year_raw,
             "value": numeric_value,
+            "original_numeric_value": numeric_value,
             "source_value": raw_value,
+            "value_display": format(numeric_value, "f") if isinstance(numeric_value, Decimal) else (str(numeric_value) if numeric_value is not None else None),
             "unit": item.get("unit"),
             "observation_status": item.get("obs_status"),
             "decimal": item.get("decimal"),
             "source_url": source_url,
             "source_title": "World Bank Indicators API",
             "source_provider": "World Bank",
+            "source_organization": source_organization,
             "source_database_id": metadata.get("sourceid") or metadata.get("sourceId"),
             "source_last_updated": metadata.get("lastupdated") or metadata.get("last_updated"),
             "source_api_page": metadata.get("page"),
@@ -221,6 +271,7 @@ def _world_bank_observations(
             "source_page": None,
             "source_page_type": "json_api",
             "source_record_index": index,
+            "record_id": record_id,
             "source_evidence": item,
             "evidence": evidence_text,
             "evidence_hash": evidence_hash,
@@ -274,7 +325,7 @@ def normalize_json_payload(
         raise ValueError("max_bytes and max_records must be positive")
     if isinstance(payload, (str, bytes, bytearray)):
         try:
-            payload = json.loads(payload)
+            payload = json.loads(payload, parse_float=Decimal)
         except (TypeError, ValueError, UnicodeDecodeError) as exc:
             return {
                 "normalization_status": "invalid", "normalization_method": "generic_json",
@@ -283,7 +334,7 @@ def normalize_json_payload(
                 "missing_value_count": 0, "warnings": [f"Invalid JSON: {exc}"],
             }
     try:
-        raw_json = json.dumps(payload, ensure_ascii=False, default=str)
+        raw_json = json_dumps_preserving_numbers(payload, ensure_ascii=False)
     except (TypeError, ValueError) as exc:
         return {
             "normalization_status": "invalid", "normalization_method": "generic_json",
@@ -332,6 +383,7 @@ def normalize_json_payload(
         method = "world_bank_api"
     else:
         examined = 0
+        generic_observations: list[dict[str, Any]] = []
         for path, items in _walk_collections(payload):
             for item in items:
                 examined += 1
@@ -355,13 +407,70 @@ def normalize_json_payload(
                     if source_path in flat:
                         mapped[output_field] = flat[source_path]
                 evidence, digest = _evidence(item)
+                record_id = hashlib.sha256(
+                    f"{source_url}|{path}|{examined}|{digest}".encode("utf-8")
+                ).hexdigest()[:20]
                 normalized.append({
                     "record_type": "raw_json_record", "collection_path": path,
                     "source_url": source_url, "fields": flat, "mapped_fields": mapped,
-                    "evidence": evidence, "evidence_hash": digest,
+                    "evidence": evidence, "evidence_hash": digest, "record_id": record_id,
                 })
+                # Promote only when the caller supplied an explicit documented
+                # mapping for indicator, period, value and geographic context.
+                indicator = mapped.get("indicator")
+                geography = mapped.get("country", mapped.get("geography"))
+                year_raw = mapped.get("year")
+                year_match = re.fullmatch(r"\d{4}", str(year_raw or "").strip())
+                year = int(year_match.group(0)) if year_match else None
+                source_value = mapped.get("value")
+                numeric_value = _as_number(source_value)
+                if indicator not in (None, "") and geography not in (None, "") and year is not None:
+                    row_warnings: list[str] = []
+                    if source_value is None:
+                        row_warnings.append("Source observation value is null; no value was imputed")
+                    elif numeric_value is None:
+                        row_warnings.append("Source value is not numeric; original value retained")
+                    if mapped.get("unit") in (None, ""):
+                        row_warnings.append("Measurement unit is blank or not supplied by the mapped source fields")
+                    generic_observations.append({
+                        "indicator": indicator,
+                        "indicator_name": indicator,
+                        "indicator_code": mapped.get("indicator_code"),
+                        "country": geography,
+                        "country_name": geography,
+                        "country_id": mapped.get("country_id"),
+                        "country_iso3_code": mapped.get("country_iso3_code"),
+                        "country_code": mapped.get("country_iso3_code") or mapped.get("country_code"),
+                        "geography": geography,
+                        "year": year,
+                        "source_year": year_raw,
+                        "value": numeric_value,
+                        "original_numeric_value": numeric_value,
+                        "source_value": source_value,
+                        "value_display": format(numeric_value, "f") if isinstance(numeric_value, Decimal) else (str(numeric_value) if numeric_value is not None else None),
+                        "unit": mapped.get("unit"),
+                        "observation_status": mapped.get("observation_status"),
+                        "decimal": mapped.get("decimal"),
+                        "source_url": source_url,
+                        "source_title": None,
+                        "source_provider": mapped.get("source_provider"),
+                        "source_organization": mapped.get("source_organization"),
+                        "source_database_id": None,
+                        "source_last_updated": None,
+                        "source_page": None,
+                        "source_page_type": "json_api",
+                        "source_record_index": examined - 1,
+                        "record_id": record_id,
+                        "source_evidence": item,
+                        "evidence": evidence,
+                        "evidence_hash": digest,
+                        "quality_status": "incomplete" if source_value is None or numeric_value is None else "needs_review",
+                        "quality_warnings": row_warnings,
+                        "extraction_method": "generic_json_field_mapping",
+                    })
             if examined > max_records:
                 break
+        observations = generic_observations
         missing_count = sum(
             value is None for record in normalized for value in record.get("fields", {}).values()
         )
@@ -369,6 +478,69 @@ def normalize_json_payload(
         method = "generic_json"
         if not normalized:
             warnings.append("No nested arrays of JSON objects were found; raw JSON remains available without inferred records")
+
+
+def collect_statistical_observations(
+    records: list[dict[str, Any]],
+    json_normalizations: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Combine document and JSON API observations without double-mapping a row."""
+    output: list[dict[str, Any]] = []
+    existing_ids: set[str] = set()
+    for record in records:
+        for observation in record.get("statistical_observations", []) or []:
+            row = dict(observation)
+            record_id = row.get("record_id")
+            if record_id and record_id in existing_ids:
+                continue
+            if record_id:
+                existing_ids.add(record_id)
+            output.append(row)
+    for _source, normalized in json_normalizations:
+        for observation in normalized.get("statistical_observations", []) or []:
+            row = dict(observation)
+            record_id = row.get("record_id")
+            if record_id and record_id in existing_ids:
+                continue
+            if record_id:
+                existing_ids.add(record_id)
+            output.append(row)
+    return flag_duplicate_observations(output)
+
+
+def observations_to_json(observations: list[dict[str, Any]]) -> str:
+    """Serialize the complete observation dataset, retaining Decimal number tokens."""
+    return json_dumps_preserving_numbers(observations, ensure_ascii=False, indent=2)
+
+
+def observations_to_csv(observations: list[dict[str, Any]]) -> str:
+    """Serialize all observation fields; encode null distinctly from an empty string."""
+    if not observations:
+        return ""
+    fieldnames: list[str] = []
+    for row in observations:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+
+    def cell(value: Any) -> str:
+        if value is None:
+            return r"\N"
+        if isinstance(value, Decimal):
+            return format(value, "f")
+        if isinstance(value, (dict, list, tuple)):
+            return json_dumps_preserving_numbers(value, ensure_ascii=False)
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return str(value)
+
+    for row in observations:
+        writer.writerow({key: cell(row.get(key)) for key in fieldnames})
+    return buffer.getvalue()
+
 
     return {
         "normalization_status": "complete" if not warnings else "complete_with_warnings",
