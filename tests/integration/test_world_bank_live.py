@@ -97,4 +97,30 @@ def test_live_world_bank_endpoint_crawls_all_pages_normalizes_and_exports(url):
         )
         if json_row["source_value"] is not None:
             assert json_row["value"] == json_row["source_value"]
-        assert json.loads(csv_row["source_evidence"]) == json_row["source_evidence"]
+        assert json.loads(csv_row["source_evidence"], parse_float=Decimal) == json_row["source_evidence"]
+
+
+
+def test_generic_mapped_api_duplicate_observations_are_flagged():
+    payload = {
+        "results": [
+            {"country": "Somalia", "indicator": "GDP", "year": 2025, "value": 3.1},
+            {"country": "Somalia", "indicator": "GDP", "year": 2025, "value": 3.1},
+        ]
+    }
+    result = normalize_json_payload(
+        payload,
+        "https://data.example.org/api",
+        field_mapping={
+            "country": "country",
+            "indicator": "indicator",
+            "year": "year",
+            "value": "value",
+        },
+    )
+
+    assert len(result["statistical_observations"]) == 2
+    assert any(
+        "Duplicate country-indicator-year" in warning
+        for warning in result["statistical_observations"][1]["quality_warnings"]
+    )
