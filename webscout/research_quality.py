@@ -35,7 +35,7 @@ def infer_publication_date(record: Mapping[str, Any]) -> str | None:
 
     Year-only URL paths are deliberately not converted into invented dates.
     """
-    for key in ("publication_date", "published", "published_at", "date_published", "date"):
+    for key in ("publication_date", "published_date", "published", "published_at", "date_published", "posted_date", "published_on", "date"):
         value = _text(record.get(key)).strip()
         if not value:
             continue
@@ -64,9 +64,9 @@ def classify_research_record(
     exclude_terms: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Classify with auditable lexical rules: relevant, excluded or uncertain."""
-    title = _text(record.get("title"))
+    title = _text(record.get("title") or record.get("job_title") or record.get("name") or record.get("headline"))
     content = " ".join(_text(record.get(key)) for key in (
-        "description", "text", "content", "narrative_segments", "headings"
+        "description", "text", "content", "evidence_text", "body_text", "source_text", "narrative_segments", "headings"
     ))
     corpus = f" {title} {content} ".casefold()
     def matches(terms: Iterable[str]) -> list[str]:
@@ -126,7 +126,7 @@ def deduplicate_research_records(
         url = _canonical_url(row.get("source_url") or row.get("url"))
         identity = (
             _norm(row.get("title") or row.get("job_title")),
-            _norm(row.get("employer") or row.get("organisation")),
+            _norm(row.get("employer") or row.get("organisation") or row.get("organization") or row.get("company")),
             _norm(infer_publication_date(row) or row.get("publication_date")),
         )
         duplicate_of = None
