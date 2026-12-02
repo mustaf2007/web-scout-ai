@@ -199,8 +199,8 @@ def test_missing_world_bank_identifier_fields_are_flagged_and_retained():
     row = {"date": "2022", "value": 3.1, "unit": "%", "indicator": {}, "country": {}}
     result = normalize_json_payload(wb_payload([row]), WB_URL)
     observation = result["statistical_observations"][0]
-    assert observation["indicator"] == "Unknown indicator"
-    assert observation["country"] == "Unknown country"
+    assert observation["indicator"] is None
+    assert observation["country"] is None
     assert any("Indicator identifier is missing" in item for item in observation["quality_warnings"])
     assert any("Country identifier is missing" in item for item in observation["quality_warnings"])
 
