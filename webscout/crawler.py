@@ -16,6 +16,7 @@ from .planner import prioritize_discovered_urls, score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
 from .json_normalizer import normalize_json_payload
+from .quality import validate_extraction_record
 
 USER_AGENT = "WebScoutAI/0.1 (+https://github.com/)"
 
@@ -468,6 +469,9 @@ class Crawler:
                         record["browser_blocked_request_count"] = browser_metadata["blocked_request_count"]
                         record["browser_response_bytes"] = browser_metadata["response_bytes"]
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    record = validate_extraction_record(record)
+                    if record.get("quality_status") == "needs_review":
+                        self.logs.append(f"Quality review required for {url}: {len(record.get('extraction_warnings', []))} warning(s).")
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
 
