@@ -255,3 +255,17 @@ This is deterministic extraction, not unrestricted semantic understanding: WebSc
 
 ### Markdown narrative documents
 Public `.md` and `.markdown` files, and responses served with Markdown MIME types, are parsed into evidence-backed narrative blocks. Heading context and source line ranges are retained; list items and table rows remain separate blocks. Fenced code examples are excluded from narrative extraction to reduce false-positive records. Extracted candidates still require explicit labelled values and human review; this is not unrestricted semantic interpretation.
+
+
+## Live integration checks
+
+Network-dependent tests are opt-in and run separately from the deterministic unit suite:
+
+```bash
+WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q -rs tests/integration/test_world_bank_live.py
+WEBSCOUT_LIVE_SOURCE_TESTS=1 python -m pytest -q -rs tests/integration/test_public_sources_live.py
+```
+
+The public-source smoke suite exercises the real crawler and parser against a small pinned/known set of public HTML, XML, CSV, JSON and PDF resources. The World Bank suite exercises the Somalia Indicators API, automatic page collection, normalization and CSV/JSON export integrity.
+
+Live integration results are snapshots of the tested endpoints and CI environment. A passing run does not certify arbitrary websites or guarantee that a provider will remain available. Tests honor robots.txt and may skip a source when permission cannot be established or the provider denies/rate-limits access. Do not disable robots checks to force a test to pass.
