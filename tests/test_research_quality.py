@@ -3,6 +3,7 @@ from webscout.research_quality import (
     build_coverage_report,
     classify_research_record,
     deduplicate_research_records,
+    extract_requested_year_window,
     infer_publication_date,
     prioritize_urls_by_date,
 )
@@ -149,3 +150,11 @@ def test_duplicate_audit_points_to_original_input_index_after_prior_duplicates()
     assert duplicates[0]["duplicate_of_index"] == 0
     assert duplicates[1]["record_index"] == 3
     assert duplicates[1]["duplicate_of_index"] == 2
+
+
+
+def test_historical_dates_support_older_years_and_explicit_ranges():
+    assert infer_publication_date({"source_url": "https://example.org/1998/04/07/archive/"}) == "1998-04-07"
+    assert extract_requested_year_window("Historical records from 1998–2002") == (
+        "1998-01-01", "2002-12-31"
+    )
