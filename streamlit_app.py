@@ -9,7 +9,7 @@ import streamlit as st
 from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
-from webscout.schema import parse_record_schema
+from webscout.schema import parse_record_schema, parse_json_field_mapping
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -152,6 +152,14 @@ with st.container(border=True):
     with st.expander("Advanced extraction settings"):
         selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
         selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
+        st.caption("For documented JSON APIs, map output fields to dotted paths in the source objects. Leave blank to keep records unclassified.")
+        json_field_mapping_raw = st.text_area(
+            "JSON API field mapping (JSON)",
+            value="",
+            height=110,
+            placeholder='{"indicator":"series.name","geography":"country.name","year":"date","value":"amount","unit":"unit"}',
+            help="Allowed outputs include indicator, indicator_code, country, geography, country_code, year, value, unit and source metadata. Mapping does not infer missing fields.",
+        )
     with st.expander("Universal record schema", expanded=True):
         st.write("Define fields for repeated items using field_name: alias one, alias two. Leave blank to use built-in fields.")
         schema_text = st.text_area("Custom fields and label aliases", value="", height=100, placeholder="closing_date: deadline, apply by\\nsector: sector, industry\\nannual_value: GDP, gross domestic product")
@@ -172,6 +180,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
         try:
             selectors = json.loads(selectors_raw or "{}")
             record_schema = parse_record_schema(schema_text)
+            json_field_mapping = parse_json_field_mapping(json_field_mapping_raw)
             if not isinstance(selectors, dict) or len(selectors) > 20 or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 60 and len(v) <= 250 for k, v in selectors.items()):
                 raise ValueError("CSS selectors must be a JSON object with at most 20 short field names and selectors.")
             if "HF_TOKEN" in st.secrets and st.secrets["HF_TOKEN"]:
@@ -203,6 +212,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
             st.session_state["planner_status"] = planner_status
             st.session_state["plan"] = plan.model_dump()
             st.session_state["record_schema"] = record_schema
+            st.session_state["json_field_mapping"] = json_field_mapping
             st.session_state["min_repeated_records"] = int(min_records)
             st.session_state["max_repeated_records"] = int(max_records)
         except Exception as exc:
@@ -218,6 +228,7 @@ if records:
         (record, normalize_json_payload(
             record.get("_json_raw_text") or record.get("json_data"),
             record.get("source_url", ""),
+            field_mapping=st.session_state.get("json_field_mapping", {}),
             retrieval_metadata=record.get("provenance", {}),
         ))
         for record in json_records
