@@ -11,6 +11,7 @@ from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
 from webscout.exports import records_to_csv
+from webscout.quality import summarize_collection_quality
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -412,6 +413,12 @@ if records:
     status_col1, status_col2 = st.columns(2)
     status_col1.metric("Partial / warning sources", len(partial_sources))
     status_col2.metric("Extraction warnings", extraction_warning_count)
+    quality_summary = summarize_collection_quality(records)
+    quality_col1, quality_col2, quality_col3 = st.columns(3)
+    quality_col1.metric("Automated quality passed", quality_summary["quality_status_counts"].get("passed", 0))
+    quality_col2.metric("Needs review", quality_summary["quality_status_counts"].get("needs_review", 0))
+    quality_col3.metric("Missing source URLs", quality_summary["records_missing_source_url"])
+    st.caption("Automated quality checks are screening signals, not human approval or proof of factual correctness.")
     if partial_sources:
         st.warning(
             f"{len(partial_sources)} source(s) returned partial results or extraction warnings. "
