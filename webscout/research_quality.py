@@ -13,8 +13,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 _DATE_PATTERNS = (
-    re.compile(r"(?<!\d)(20\d{2})[-_/](0?[1-9]|1[0-2])[-_/](0?[1-9]|[12]\d|3[01])(?!\d)"),
-    re.compile(r"/(20\d{2})/(0?[1-9]|1[0-2])/(0?[1-9]|[12]\d|3[01])(?:/|$)"),
+    re.compile(r"(?<!\d)((?:19|20|21)\d{2})[-_/](0?[1-9]|1[0-2])[-_/](0?[1-9]|[12]\d|3[01])(?!\d)"),
+    re.compile(r"/((?:19|20|21)\d{2})/(0?[1-9]|1[0-2])/(0?[1-9]|[12]\d|3[01])(?:/|$)"),
 )
 
 
@@ -39,7 +39,7 @@ def infer_publication_date(record: Mapping[str, Any]) -> str | None:
         value = _text(record.get(key)).strip()
         if not value:
             continue
-        match = re.search(r"(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])", value)
+        match = re.search(r"((?:19|20|21)\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])", value)
         if match:
             try:
                 return date(int(match.group(1)), int(match.group(2)), int(match.group(3))).isoformat()
@@ -185,7 +185,7 @@ def build_coverage_report(
 def _url_date_period(url: str) -> tuple[date, date, str] | None:
     """Read explicit YYYY, YYYY/MM or YYYY/MM/DD date evidence from a URL path."""
     path = urlsplit(url).path
-    match = re.search(r"/(20\d{2})(?:/(0?[1-9]|1[0-2]))?(?:/(0?[1-9]|[12]\d|3[01]))?(?:/|$)", path)
+    match = re.search(r"/((?:19|20|21)\d{2})(?:/(0?[1-9]|1[0-2]))?(?:/(0?[1-9]|[12]\d|3[01]))?(?:/|$)", path)
     if not match:
         return None
     year = int(match.group(1))
@@ -251,7 +251,7 @@ def prioritize_urls_by_date(
 def extract_requested_year_window(goal: str) -> tuple[str, str] | None:
     """Extract one explicit year range from a research goal, without guessing."""
     match = re.search(
-        r"\b(20\d{2})\s*(?:-|–|—|to|through|until)\s*(20\d{2})\b",
+        r"\b((?:19|20|21)\d{2})\s*(?:-|–|—|to|through|until)\s*((?:19|20|21)\d{2})\b",
         str(goal),
         flags=re.IGNORECASE,
     )
