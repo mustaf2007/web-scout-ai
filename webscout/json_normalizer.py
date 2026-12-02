@@ -548,7 +548,7 @@ def observations_to_csv(observations: list[dict[str, Any]]) -> str:
 
     def cell(value: Any) -> str:
         if value is None:
-            return r"\\N"
+            return r"\N"
         if isinstance(value, Decimal):
             return format(value, "f")
         if isinstance(value, (dict, list, tuple)):
