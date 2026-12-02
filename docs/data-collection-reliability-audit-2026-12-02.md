@@ -197,3 +197,39 @@ Both are opt-in. Browser rendering can be incomplete when pages depend on third-
 Do not advertise universal source coverage or complete extraction. The most valuable engineering work now is not a broad rewrite: close the egress security gap, expose truncation/completeness metadata, connect generic API mappings in the UI, and add evidence-backed live-source tests beyond World Bank.
 
 No production code was changed during this baseline audit. No merge or deployment was performed.
+
+
+---
+
+## 8. Follow-up verification addendum — 2026-12-02
+
+This addendum supersedes baseline statements above where the implementation or evidence has since changed. The original audit remains a record of the earlier audited ref and its findings.
+
+### Updated implementation findings
+
+- **Generic JSON mapping:** the Streamlit Advanced settings now expose validated field mapping and pass it to JSON normalization. Incomplete mappings remain generic evidence rather than being promoted to statistical observations.
+- **Generic JSON pagination:** the crawler now follows an explicit absolute or origin-relative `next` URL only when it remains on the same origin and passes public-URL validation. Opaque cursor values and guessed page-number parameters are not followed. Provider-specific pagination adapters remain future work.
+- **Completeness reporting:** common extraction status, completeness status, truncation flag and warning metadata are now applied across the supported parsers and JSON normalization. UI summaries surface partial/warning sources. A complete status means no known parser limit or warning was detected; it is not proof of source-level completeness.
+- **CSV MIME fallback:** live verification identified that a CSV URL served as `text/plain` was routed as plain text. Routing now gives a `.csv` extension precedence over generic `text/plain`, with a unit regression test.
+
+### Updated verification evidence
+
+Latest verified feature branch head at time of addendum: `be34d4e7d387904268c2b445a8a27ac02b60eb32`.
+
+- Standard CI: **204 passed, 8 skipped**. The opt-in live suites are run separately.
+  https://github.com/mustaf2007/web-scout-ai/actions/runs/46871267397
+- Independent public-source live smoke tests: **5 passed** across HTML, XML, CSV, JSON and PDF.
+  https://github.com/mustaf2007/web-scout-ai/actions/runs/46871256959
+- World Bank live API integration: **3 passed**.
+  https://github.com/mustaf2007/web-scout-ai/actions/runs/46871257149
+
+The public-source suite respects robots.txt. The W3C PNG specification URL used during initial test development was disallowed by its robots policy and was replaced with a permitted HTML sample; no robots restriction was bypassed.
+
+### Risks that remain open
+
+1. **DNS rebinding / SSRF:** application-level DNS preflight cannot pin the address used by HTTP and Chromium at connection time. Deployment-level egress controls or a hardened isolated fetch/browser worker are still required before accepting arbitrary untrusted URLs.
+2. **Breadth of live validation:** five controlled public resources and three World Bank live integration cases are a limited sample. They do not validate every provider, website, API, file dialect, dynamic page or document layout.
+3. **OCR and complex layouts:** multilingual OCR accuracy and complex table reconstruction have not been certified against a representative real-world corpus.
+4. **Hosted deployment:** the hosted Streamlit app has not been verified end-to-end as part of this follow-up.
+
+**Updated verdict: PARTIALLY VERIFIED.** The tested extraction paths have stronger automated and live-source evidence, but unrestricted public-web collection and production security are not certified.
