@@ -22,6 +22,12 @@ def _world_bank_fixture():
     return fixture_path.read_text(encoding="utf-8")
 
 
+def _source_export_rows():
+    export_path = Path(__file__).parent / "fixtures" / "somalia_gdp_world_bank_export.tsv"
+    with export_path.open(encoding="utf-8", newline="") as source:
+        return list(csv.DictReader(source, delimiter="\\t"))
+
+
 def test_somalia_world_bank_regression_has_66_continuous_observations():
     result = normalize_json_payload(_world_bank_fixture(), WB_URL)
     observations = result["statistical_observations"]
@@ -33,6 +39,17 @@ def test_somalia_world_bank_regression_has_66_continuous_observations():
     assert sorted(row["year"] for row in observations) == list(range(1960, 2026))
     assert all(row["source_url"] == WB_URL for row in observations)
     assert all(row["evidence_hash"] and row["record_id"] for row in observations)
+
+    # Compare against the user's original TSV export, not generated sample values.
+    source_rows = _source_export_rows()
+    assert len(source_rows) == 66
+    source_by_year = {int(row["date"]): row for row in source_rows}
+    for row in observations:
+        source = source_by_year[row["year"]]
+        source_evidence = json.loads(source["evidence_text"], parse_float=Decimal)
+        assert row["value"] == source_evidence["value"]
+        assert row["evidence_hash"] == source["evidence_hash"]
+        assert row["source_url"] == source["source_url"]
 
 
 def test_world_bank_numeric_values_retain_exact_fractional_precision():
