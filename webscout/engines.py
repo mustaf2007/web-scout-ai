@@ -121,7 +121,7 @@ def _markdown_record(content: bytes, source_url: str) -> dict[str, Any]:
         return " ".join(html.unescape(value).split())
 
     def flush_paragraph(end_line: int) -> None:
-        nonlocal paragraph_lines, paragraph_start
+        nonlocal paragraph_lines, paragraph_start, truncated
         if not paragraph_lines:
             return
         block = clean_inline(" ".join(paragraph_lines))
@@ -321,6 +321,7 @@ def _docx_record(content: bytes, source_url: str) -> dict[str, Any]:
                 truncated = True
                 warnings.append(f"Word table {table_index} row {row_number} was capped at 200 columns.")
             rows.append([cell.text.strip() for cell in row.cells[:200]])
+        tables.append(rows)
     title = PurePosixPath(urlsplit(source_url).path).name or "Word document"
     text = "\n".join(paragraphs)
     if len(text) > 120000:
