@@ -365,7 +365,7 @@ def test_crawler_follows_world_bank_api_pagination_within_page_limit(monkeypatch
     assert [record["json_data"][1][0]["date"] for record in api_records] == ["2024", "2023"]
     assert all(record["provenance"]["http_status"] == 200 for record in api_records)
     assert all(record["provenance"]["etag"] == "fixture-etag" for record in api_records)
-    assert any("World Bank API pagination: queued page" in item for item in crawler.logs)
+    assert any("World Bank API pagination: queued explicit next URL" in item for item in crawler.logs)
 
 
 def test_crawler_reports_pagination_when_maximum_pages_prevents_next_request(monkeypatch):
