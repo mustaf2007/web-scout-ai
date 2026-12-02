@@ -8,11 +8,12 @@ import csv
 import io
 import json
 import os
+from decimal import Decimal
 
 import pytest
 
 from webscout.crawler import Crawler
-from webscout.json_normalizer import normalize_json_payload
+from webscout.json_normalizer import normalize_json_payload, observations_to_csv, observations_to_json
 from webscout.models import CrawlConfig, ExtractionPlan
 
 
@@ -49,7 +50,7 @@ def test_live_world_bank_endpoint_crawls_all_pages_normalizes_and_exports(url):
 
     normalized_pages = [
         normalize_json_payload(
-            record["json_data"],
+            record.get("_json_raw_text") or record["json_data"],
             record["source_url"],
             retrieval_metadata=record.get("provenance", {}),
         )
@@ -76,15 +77,24 @@ def test_live_world_bank_endpoint_crawls_all_pages_normalizes_and_exports(url):
     assert all(row["source_evidence"] is not None for row in observations)
     assert all(row["source_value"] is None or row["value"] is not None for row in observations)
 
-    # Verify both export formats against the collected live observations.
-    encoded_json = json.dumps(observations, ensure_ascii=False, default=str)
-    decoded = json.loads(encoded_json)
-    assert len(decoded) == len(observations)
-    csv_buffer = io.StringIO()
-    fieldnames = ["country_code", "indicator_code", "year", "value", "unit", "source_url"]
-    writer = csv.DictWriter(csv_buffer, fieldnames=fieldnames)
-    writer.writeheader()
-    writer.writerows({field: row.get(field) for field in fieldnames} for row in observations)
-    exported = list(csv.DictReader(io.StringIO(csv_buffer.getvalue())))
-    assert len(exported) == len(observations)
-    assert all(row["source_url"] for row in exported)
+    # Verify both export formats against the exact source values and full provenance.
+    encoded_json = observations_to_json(observations)
+    decoded = json.loads(encoded_json, parse_float=Decimal)
+    csv_text = observations_to_csv(observations)
+    exported = list(csv.DictReader(io.StringIO(csv_text)))
+    assert len(decoded) == len(exported) == len(observations)
+    assert list(decoded[0]) == list(exported[0])
+    for json_row, csv_row in zip(decoded, exported):
+        expected_value = r"\\N" if json_row["value"] is None else str(json_row["value"])
+        assert csv_row["value"] == expected_value
+        assert csv_row["source_url"] == json_row["source_url"]
+        assert csv_row["evidence_hash"] == json_row["evidence_hash"]
+        assert csv_row["record_id"] == json_row["record_id"]
+        assert csv_row["extraction_method"] == json_row["extraction_method"]
+        assert csv_row["unit"] == (r"\\N" if json_row["unit"] is None else json_row["unit"])
+        assert csv_row["observation_status"] == (
+            r"\\N" if json_row["observation_status"] is None else json_row["observation_status"]
+        )
+        if json_row["source_value"] is not None:
+            assert json_row["value"] == json_row["source_value"]
+        assert json.loads(csv_row["source_evidence"]) == json_row["source_evidence"]
