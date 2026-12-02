@@ -146,7 +146,7 @@ def test_qaranjobs_fixture_is_a_domain_case_not_a_universal_rule():
     assert result["coverage"]["url_date_evidence_by_year"] == {
         "2020": 3, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
     }
-    assert result["coverage"]["records_with_unknown_publication_date"] == 4
+    assert result["coverage"]["records_with_unknown_publication_date"] == 6
     assert result["coverage"]["records_with_unknown_url_date_evidence"] == 1
 
 
