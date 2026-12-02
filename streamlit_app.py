@@ -382,6 +382,35 @@ if records:
     c4.metric("RSS / Atom feeds", len(feed_records))
     c5.metric("JSON API responses", len(json_records))
     c6.metric("Candidate observations", len(observations))
+    partial_sources = [
+        item for item in records
+        if item.get("completeness_status") == "partial"
+        or item.get("is_truncated") is True
+        or item.get("extraction_warnings")
+    ]
+    extraction_warning_count = sum(
+        len(item.get("extraction_warnings", [])) for item in records
+    )
+    status_col1, status_col2 = st.columns(2)
+    status_col1.metric("Partial / warning sources", len(partial_sources))
+    status_col2.metric("Extraction warnings", extraction_warning_count)
+    if partial_sources:
+        st.warning(
+            f"{len(partial_sources)} source(s) returned partial results or extraction warnings. "
+            "Review the source-specific completeness details before relying on coverage."
+        )
+        with st.expander("Review extraction completeness and warnings"):
+            for source_index, source_record in enumerate(partial_sources, start=1):
+                st.markdown(
+                    f"**{source_index}. {source_record.get('title') or source_record.get('document_type', 'Source')}**"
+                )
+                st.caption(
+                    f"{source_record.get('source_url', '')} · "
+                    f"Status: {source_record.get('completeness_status', 'warning')} · "
+                    f"Truncated: {'Yes' if source_record.get('is_truncated') else 'Not reported'}"
+                )
+                for warning in source_record.get("extraction_warnings", []):
+                    st.write(f"- {warning}")
     if ocr_table_candidates:
         st.caption(f"Scanned-PDF OCR table candidates requiring review: {len(ocr_table_candidates)}")
     f1, f2, f3, f4, f5, f6 = st.columns(6)
