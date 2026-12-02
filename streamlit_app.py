@@ -12,6 +12,7 @@ from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
 from webscout.exports import records_to_csv
 from webscout.quality import summarize_collection_quality
+from webscout.research_quality import analyze_research_records, extract_requested_year_window
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -167,6 +168,21 @@ with st.container(border=True):
         schema_text = st.text_area("Custom fields and label aliases", value="", height=100, placeholder="closing_date: deadline, apply by\\nsector: sector, industry\\nannual_value: GDP, gross domestic product")
         min_records = st.number_input("Minimum repeated items", min_value=2, max_value=10, value=2)
         max_records = st.number_input("Maximum extracted items per page", min_value=1, max_value=500, value=200)
+
+    with st.expander("Research classification and duplicate review"):
+        st.caption("Optional, configurable rules. Matching is transparent and non-matching records remain uncertain. Duplicate candidates are flagged for review, never silently deleted.")
+        include_terms_raw = st.text_area(
+            "Inclusion terms (comma or new line separated)",
+            value="",
+            height=70,
+            placeholder="vacancy, job, position, recruitment",
+        )
+        exclude_terms_raw = st.text_area(
+            "Exclusion terms (comma or new line separated)",
+            value="",
+            height=70,
+            placeholder="scholarship, tender, procurement, training, news",
+        )
 
 
 
@@ -365,6 +381,20 @@ if records:
         generic_records.extend(extracted)
     generic_records_limit_reached = len(generic_records) >= 2000
     generic_records = generic_records[:2000]
+    include_terms = [term.strip() for term in include_terms_raw.replace("\\n", ",").split(",") if term.strip()]
+    exclude_terms = [term.strip() for term in exclude_terms_raw.replace("\\n", ",").split(",") if term.strip()]
+    requested_year_window = extract_requested_year_window(goal or "")
+    requested_years = (
+        range(int(requested_year_window[0][:4]), int(requested_year_window[1][:4]) + 1)
+        if requested_year_window else ()
+    )
+    research_analysis = analyze_research_records(
+        generic_records,
+        include_terms=include_terms,
+        exclude_terms=exclude_terms,
+        years=requested_years,
+    )
+    generic_records = research_analysis["records"]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     image_records = [record for record in records if record.get("document_type") == "image"]
     ocr_table_candidates = [
@@ -490,6 +520,32 @@ if records:
         if generic_records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))
+            coverage = research_analysis["coverage"]
+            coverage_col1, coverage_col2, coverage_col3 = st.columns(3)
+            coverage_col1.metric("Records with known dates", coverage["record_count"] - coverage["records_with_unknown_publication_date"])
+            coverage_col2.metric("Unknown publication dates", coverage["records_with_unknown_publication_date"])
+            coverage_col3.metric("Duplicate candidates", len(research_analysis["duplicate_candidates"]))
+            st.caption(coverage["scope_note"])
+            if coverage["records_by_publication_year"]:
+                st.dataframe(
+                    pd.DataFrame(
+                        [{"Publication year": year, "Collected records": count}
+                         for year, count in coverage["records_by_publication_year"].items()]
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            classification_counts = coverage["classification_counts"]
+            if research_analysis["classification_configured"]:
+                st.caption("Classification results: " + " · ".join(
+                    f"{status}: {count}" for status, count in classification_counts.items()
+                ))
+            else:
+                st.caption("Classification not configured. Records are retained without relevance labels.")
+            if research_analysis["duplicate_candidates"]:
+                with st.expander("Review duplicate candidates"):
+                    st.dataframe(pd.DataFrame(research_analysis["duplicate_candidates"]), use_container_width=True, hide_index=True)
+                    st.caption("Duplicate candidates remain in the dataset and exports until a reviewer decides whether they represent the same item.")
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
             st.download_button("Download universal records (CSV)", records_to_csv(generic_records).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
             st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
