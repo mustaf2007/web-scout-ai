@@ -30,12 +30,12 @@ def _text(value: Any) -> str:
     return str(value)
 
 
-def infer_publication_date(record: Mapping[str, Any]) -> str | None:
-    """Return an explicit ISO date from metadata or a full date in the URL.
-
-    Year-only URL paths are deliberately not converted into invented dates.
-    """
-    for key in ("publication_date", "published_date", "published", "published_at", "date_published", "posted_date", "published_on", "date"):
+def infer_metadata_publication_date(record: Mapping[str, Any]) -> str | None:
+    """Return a publication date only from explicitly publication-labelled fields."""
+    for key in (
+        "publication_date", "published_date", "published", "published_at",
+        "date_published", "posted_date", "date_posted", "published_on",
+    ):
         value = _text(record.get(key)).strip()
         if not value:
             continue
@@ -45,6 +45,11 @@ def infer_publication_date(record: Mapping[str, Any]) -> str | None:
                 return date(int(match.group(1)), int(match.group(2)), int(match.group(3))).isoformat()
             except ValueError:
                 pass
+    return None
+
+
+def infer_url_date_evidence(record: Mapping[str, Any]) -> str | None:
+    """Return a full date-shaped URL path value as unverified date evidence."""
     url = _text(record.get("source_url") or record.get("url"))
     path = urlsplit(url).path
     for pattern in _DATE_PATTERNS:
@@ -56,6 +61,15 @@ def infer_publication_date(record: Mapping[str, Any]) -> str | None:
                 continue
     return None
 
+
+def infer_publication_date(record: Mapping[str, Any]) -> str | None:
+    """Return publication metadata, falling back to unverified URL date evidence.
+
+    Use infer_metadata_publication_date when verified metadata-only dates are
+    required. A date-shaped URL path is useful evidence, but is not proof of
+    the publisher's publication date.
+    """
+    return infer_metadata_publication_date(record) or infer_url_date_evidence(record)
 
 def classify_research_record(
     record: Mapping[str, Any],
@@ -159,21 +173,32 @@ def build_coverage_report(
     """Summarize observed record coverage; never imply undiscovered-source coverage."""
     rows = [dict(row) for row in records]
     requested_years = sorted(set(int(year) for year in years))
-    counts: Counter[str] = Counter()
-    unknown_dates = 0
+    publication_counts: Counter[str] = Counter()
+    url_evidence_counts: Counter[str] = Counter()
+    unknown_publication_dates = 0
+    unknown_url_dates = 0
     for row in rows:
-        published = infer_publication_date(row)
-        if not published:
-            unknown_dates += 1
+        published = infer_metadata_publication_date(row)
+        url_evidence = infer_url_date_evidence(row)
+        if published:
+            publication_counts[published[:4]] += 1
         else:
-            counts[published[:4]] += 1
+            unknown_publication_dates += 1
+        if url_evidence:
+            url_evidence_counts[url_evidence[:4]] += 1
+        else:
+            unknown_url_dates += 1
     year_keys = [str(year) for year in requested_years]
     return {
         "record_count": len(rows),
-        "records_by_publication_year": {year: counts.get(year, 0) for year in year_keys}
-            if year_keys else dict(sorted(counts.items())),
-        "observed_publication_year_counts": dict(sorted(counts.items())),
-        "records_with_unknown_publication_date": unknown_dates,
+        "records_by_publication_year": {year: publication_counts.get(year, 0) for year in year_keys}
+            if year_keys else dict(sorted(publication_counts.items())),
+        "observed_publication_year_counts": dict(sorted(publication_counts.items())),
+        "url_date_evidence_by_year": {year: url_evidence_counts.get(year, 0) for year in year_keys}
+            if year_keys else dict(sorted(url_evidence_counts.items())),
+        "observed_url_date_evidence_year_counts": dict(sorted(url_evidence_counts.items())),
+        "records_with_unknown_publication_date": unknown_publication_dates,
+        "records_with_unknown_url_date_evidence": unknown_url_dates,
         "classification_counts": dict(sorted(Counter(
             str(row.get("classification_status") or "not_classified") for row in rows
         ).items())),
