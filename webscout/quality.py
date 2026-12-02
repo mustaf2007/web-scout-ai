@@ -56,6 +56,20 @@ def validate_extraction_record(record: Mapping[str, Any]) -> dict[str, Any]:
         checks.append({"check": "content_access", "status": "review_required"})
     else:
         checks.append({"check": "content_access", "status": "not_flagged"})
+
+    # An HTTP success or page title alone is not evidence of a substantive HTML extraction.
+    # Keep completeness metadata intact but prevent a false automated pass.
+    if str(result.get("document_type") or "").lower() == "html":
+        body_text = " ".join(_as_text(result.get(key, "")) for key in (
+            "text", "description", "narrative_segments", "content"
+        )).strip()
+        if len(body_text) < 80:
+            warning = "HTML extraction contains insufficient substantive body text for automated validation."
+            if warning not in warnings:
+                warnings.append(warning)
+            checks.append({"check": "substantive_content", "status": "review_required"})
+        else:
+            checks.append({"check": "substantive_content", "status": "passed"})
     result["completeness_status"] = completeness
     result["extraction_warnings"] = list(dict.fromkeys(warnings))
     result["quality_checks"] = checks
