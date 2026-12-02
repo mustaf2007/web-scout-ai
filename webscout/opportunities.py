@@ -234,25 +234,29 @@ def extract_single_page_opportunity(
     ):
         return None
 
-    consultancy_evidence = re.search(
-        r"\b(consultancy work|individual consultants?|consultant/firm|"
-        r"consultant will|consultants? to|terms of reference)\b",
-        full_text, flags=re.I,
-    )
-    employment_evidence = re.search(
-        r"\b(employment type|job description|job requirements|vacancy|"
-        r"recruitment|position available)\b",
-        full_text, flags=re.I,
-    )
+    consultancy_evidence = list(dict.fromkeys(
+        match.group(0) for match in re.finditer(
+            r"\b(consultancy work|individual consultants?|consultant/firm|"
+            r"consultant will|consultants? to|terms of reference)\b",
+            full_text, flags=re.I,
+        )
+    ))
+    employment_evidence = list(dict.fromkeys(
+        match.group(0) for match in re.finditer(
+            r"\b(employment type|job description|job requirements|vacancy|"
+            r"recruitment|position available)\b",
+            full_text, flags=re.I,
+        )
+    ))
     if consultancy_evidence and not employment_evidence:
         opportunity_type = "consultancy"
-        type_evidence = consultancy_evidence.group(0)
+        type_evidence = consultancy_evidence
     elif employment_evidence:
         opportunity_type = "employment"
-        type_evidence = employment_evidence.group(0)
+        type_evidence = employment_evidence
     else:
         opportunity_type = "uncertain"
-        type_evidence = ""
+        type_evidence = []
 
     warnings = page.get("extraction_warnings") or page.get("warnings") or []
     if isinstance(warnings, str):
@@ -268,7 +272,7 @@ def extract_single_page_opportunity(
         "record_id": digest[:20],
         "record_type": "opportunity",
         "opportunity_type": opportunity_type,
-        "classification_evidence": [type_evidence] if type_evidence else [],
+        "classification_evidence": type_evidence,
         "field_evidence": field_evidence,
         "source_url": source_url,
         "source_title": source_title or title,
