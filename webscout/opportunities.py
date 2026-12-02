@@ -125,6 +125,7 @@ def extract_single_page_opportunity(
         return None
 
     lines = [line.strip() for line in full_text.splitlines() if line.strip()]
+    lines.extend(segment_texts)
     # The page title and substantive opportunity language must agree that this
     # is a detail page, not a generic home, category, or navigation page.
     opportunity_signal = re.search(
@@ -199,6 +200,16 @@ def extract_single_page_opportunity(
                     break
             if extracted.get("employer"):
                 break
+
+        if not extracted.get("employer"):
+            for segment in segments[:25]:
+                candidate = _clean(segment.get("text"))
+                if re.fullmatch(r"[A-Z][A-Z&.]{1,7}", candidate) and candidate.casefold() not in {
+                    "home", "jobs", "about", "contact", "apply", "ngo", "usa", "uk",
+                }:
+                    extracted["employer"] = candidate
+                    field_evidence["employer"] = candidate
+                    break
 
     description, description_evidence = _section_text(
         segments,
