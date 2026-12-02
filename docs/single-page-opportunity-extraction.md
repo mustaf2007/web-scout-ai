@@ -16,3 +16,5 @@ Opportunity type is assigned only when the page contains clear textual evidence 
 `tests/test_opportunities.py` covers one-page Mercy Corps and IRC opportunities, a SIDRA consultancy TOR, publication-date/deadline separation, source warnings, field evidence and rejection of a generic homepage.
 
 These tests establish deterministic extraction behaviour for the supplied fixture content. They do not establish historical coverage of the QaranJobs site or guarantee extraction from every external job board.
+
+Universal records are available as CSV, TSV and JSON downloads. CSV and TSV use the shared lossless delimited serializer, including JSON encoding for nested evidence fields and correct quoting for multiline descriptions.
