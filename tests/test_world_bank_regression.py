@@ -1,0 +1,188 @@
+import csv
+import io
+import json
+from decimal import Decimal
+
+from webscout.json_normalizer import (
+    collect_statistical_observations,
+    normalize_json_payload,
+    observations_to_csv,
+    observations_to_json,
+)
+
+WB_URL = (
+    "https://api.worldbank.org/v2/country/SOM/indicator/"
+    "NY.GDP.MKTP.CD?format=json&per_page=100"
+)
+
+
+def _world_bank_fixture():
+    metadata = {
+        "page": 1,
+        "pages": 1,
+        "per_page": 100,
+        "total": 66,
+        "sourceid": "2",
+        "lastupdated": "2026-10-15",
+    }
+    rows = []
+    for year in range(1960, 2026):
+        if year == 2025:
+            value = "12995200000.2658"
+        elif year == 2017:
+            value = "7621501710.0012"
+        elif year == 1992:
+            value = "709297578.5"
+        else:
+            value = str(1_000_000_000 + year * 1_000_000)
+        row = {
+            "indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP (current US$)"},
+            "country": {"id": "SO", "value": "Somalia"},
+            "countryiso3code": "SOM",
+            "date": str(year),
+            "unit": "",
+            "obs_status": "",
+            "decimal": 0,
+        }
+        encoded = json.dumps(row, ensure_ascii=False)[:-1]
+        rows.append(encoded + ',"value":' + value + "}")
+    return "[" + json.dumps(metadata) + ",[" + ",".join(rows) + "]]"
+
+
+def test_somalia_world_bank_regression_has_66_continuous_observations():
+    result = normalize_json_payload(_world_bank_fixture(), WB_URL)
+    observations = result["statistical_observations"]
+
+    assert result["normalization_method"] == "world_bank_api"
+    assert result["raw_record_count"] == 66
+    assert len(observations) == 66
+    assert [row["year"] for row in observations] == list(range(1960, 2026))
+    assert all(row["source_url"] == WB_URL for row in observations)
+    assert all(row["evidence_hash"] and row["record_id"] for row in observations)
+
+
+def test_world_bank_numeric_values_retain_exact_fractional_precision():
+    observations = normalize_json_payload(
+        _world_bank_fixture(), WB_URL
+    )["statistical_observations"]
+    by_year = {row["year"]: row for row in observations}
+
+    assert by_year[2025]["value"] == Decimal("12995200000.2658")
+    assert by_year[2017]["value"] == Decimal("7621501710.0012")
+    assert by_year[1992]["value"] == Decimal("709297578.5")
+    assert by_year[2025]["source_value"] == Decimal("12995200000.2658")
+    assert by_year[2025]["decimal"] == 0
+
+
+def test_world_bank_country_indicator_and_source_fields_are_complete_without_invention():
+    row = normalize_json_payload(
+        _world_bank_fixture(), WB_URL
+    )["statistical_observations"][0]
+
+    assert row["country"] == "Somalia"
+    assert row["country_id"] == "SO"
+    assert row["country_iso3_code"] == "SOM"
+    assert row["indicator"] == "GDP (current US$)"
+    assert row["indicator_code"] == "NY.GDP.MKTP.CD"
+    assert row["unit"] == ""
+    assert row["observation_status"] == ""
+    assert row["source_organization"] is None
+    assert row["source_url"] == WB_URL
+    assert row["extraction_method"] == "world_bank_api"
+    assert row["evidence"] and row["evidence_hash"] and row["record_id"]
+
+
+def test_null_world_bank_values_are_retained_and_counted_as_incomplete():
+    fixture = json.loads(_world_bank_fixture(), parse_float=Decimal)
+    fixture[1][0]["value"] = None
+    result = normalize_json_payload(json.dumps(fixture, default=str), WB_URL)
+    row = result["statistical_observations"][0]
+
+    assert len(result["statistical_observations"]) == 66
+    assert row["value"] is None
+    assert row["source_value"] is None
+    assert result["missing_value_count"] == 1
+    assert row["quality_status"] == "incomplete"
+
+
+def test_world_bank_duplicates_are_retained_and_flagged():
+    fixture = json.loads(_world_bank_fixture(), parse_float=Decimal)
+    fixture[1].append(dict(fixture[1][0]))
+    result = normalize_json_payload(json.dumps(fixture, default=str), WB_URL)
+
+    assert len(result["statistical_observations"]) == 67
+    assert any(
+        "Duplicate" in warning
+        for warning in result["statistical_observations"][-1]["quality_warnings"]
+    )
+
+
+def test_explicit_generic_api_mapping_can_create_statistical_observations():
+    payload = {
+        "results": [
+            {
+                "geo": {"name": "Somalia", "id": "SO"},
+                "metric": {"name": "GDP growth", "code": "GDP_GROWTH"},
+                "period": {"year": 2025},
+                "measure": {"value": 3.25, "unit": "%"},
+            }
+        ]
+    }
+    result = normalize_json_payload(
+        payload,
+        "https://data.example.org/api/gdp",
+        field_mapping={
+            "country": "geo.name",
+            "country_id": "geo.id",
+            "indicator": "metric.name",
+            "indicator_code": "metric.code",
+            "year": "period.year",
+            "value": "measure.value",
+            "unit": "measure.unit",
+        },
+    )
+
+    assert len(result["statistical_observations"]) == 1
+    row = result["statistical_observations"][0]
+    assert row["country"] == "Somalia"
+    assert row["indicator"] == "GDP growth"
+    assert row["year"] == 2025
+    assert row["value"] == Decimal("3.25")
+    assert row["unit"] == "%"
+    assert row["source_provider"] is None
+
+
+def test_json_and_csv_exports_keep_identical_records_fields_and_precision():
+    observations = normalize_json_payload(
+        _world_bank_fixture(), WB_URL
+    )["statistical_observations"]
+
+    json_rows = json.loads(observations_to_json(observations), parse_float=Decimal)
+    csv_rows = list(csv.DictReader(io.StringIO(observations_to_csv(observations))))
+
+    assert len(json_rows) == len(csv_rows) == 66
+    assert list(json_rows[0]) == list(csv_rows[0])
+    by_year_json = {row["year"]: row for row in json_rows}
+    by_year_csv = {int(row["year"]): row for row in csv_rows}
+    assert by_year_json[2025]["value"] == Decimal("12995200000.2658")
+    assert by_year_csv[2025]["value"] == "12995200000.2658"
+    assert by_year_csv[2025]["unit"] == ""
+    assert by_year_csv[2025]["observation_status"] == ""
+    assert by_year_json[2025]["source_url"] == by_year_csv[2025]["source_url"]
+
+
+def test_collection_summary_includes_json_observations_once():
+    raw_record = {
+        "source_url": WB_URL,
+        "document_type": "json",
+        "json_data": {},
+        "statistical_observations": [],
+    }
+    normalized = normalize_json_payload(_world_bank_fixture(), WB_URL)
+    observations = collect_statistical_observations(
+        [raw_record],
+        [(raw_record, normalized)],
+    )
+
+    assert len(observations) == 66
+    assert len({row["record_id"] for row in observations}) == 66
