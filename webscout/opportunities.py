@@ -103,7 +103,7 @@ def extract_single_page_opportunity(
     page_text = _clean(page.get("text"))
     segment_texts = [_clean(item.get("text")) for item in segments if _clean(item.get("text"))]
     full_text = page_text or _clean(" ".join(segment_texts))
-    if len(full_text) < 180:
+    if len(full_text) < 120:
         return None
 
     source_title = _clean(page.get("title") or page.get("source_title"))
