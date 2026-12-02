@@ -388,8 +388,24 @@ if records:
         or item.get("is_truncated") is True
         or item.get("extraction_warnings")
     ]
-    extraction_warning_count = sum(
-        len(item.get("extraction_warnings", [])) for item in records
+    partial_source_urls = {item.get("source_url") for item in partial_sources}
+    normalization_warning_count = 0
+    for source_record, normalized_result in json_normalizations:
+        normalization_warning_count += len(normalized_result.get("extraction_warnings", []))
+        if (
+            normalized_result.get("completeness_status") in {"partial", "failed"}
+            and source_record.get("source_url") not in partial_source_urls
+        ):
+            partial_sources.append({
+                **source_record,
+                "completeness_status": normalized_result.get("completeness_status"),
+                "is_truncated": normalized_result.get("is_truncated", False),
+                "extraction_warnings": normalized_result.get("extraction_warnings", []),
+            })
+            partial_source_urls.add(source_record.get("source_url"))
+    extraction_warning_count = (
+        sum(len(item.get("extraction_warnings", [])) for item in records)
+        + normalization_warning_count
     )
     status_col1, status_col2 = st.columns(2)
     status_col1.metric("Partial / warning sources", len(partial_sources))
