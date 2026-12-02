@@ -110,3 +110,42 @@ def test_application_analysis_does_not_classify_without_user_rules():
     result = analyze_research_records([{"title": "Any record"}])
     assert result["records"][0]["classification_status"] == "not_classified"
     assert result["classification_configured"] is False
+
+
+
+def test_qaranjobs_fixture_is_a_domain_case_not_a_universal_rule():
+    import json
+    from pathlib import Path
+
+    fixture_path = Path(__file__).parent / "fixtures" / "qaranjobs_crawl_cases.json"
+    records = json.loads(fixture_path.read_text(encoding="utf-8"))
+    include = ["officer", "coordinator", "vacancy", "recruitment"]
+    exclude = ["scholarships", "career advice", "how to", "training", "tenders"]
+    result = analyze_research_records(
+        records,
+        include_terms=include,
+        exclude_terms=exclude,
+        years=range(2020, 2026),
+    )
+    by_url = {row["source_url"]: row for row in result["records"]}
+    for expected in records:
+        actual = by_url[expected["source_url"]]
+        assert actual["classification_status"] == expected["expected_classification"]
+    assert result["coverage"]["records_by_publication_year"] == {
+        "2020": 2, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
+    }
+    assert result["coverage"]["records_with_unknown_publication_date"] == 1
+
+
+def test_duplicate_audit_points_to_original_input_index_after_prior_duplicates():
+    records = [
+        {"source_url": "https://example.org/a", "title": "A", "employer": "X", "publication_date": "2024-01-01"},
+        {"source_url": "https://example.org/a/", "title": "A", "employer": "X", "publication_date": "2024-01-01"},
+        {"source_url": "https://example.org/b", "title": "B", "employer": "Y", "publication_date": "2024-01-02"},
+        {"source_url": "https://example.org/c", "title": "B", "employer": "Y", "publication_date": "2024-01-02"},
+    ]
+    _kept, duplicates = deduplicate_research_records(records)
+    assert duplicates[0]["record_index"] == 1
+    assert duplicates[0]["duplicate_of_index"] == 0
+    assert duplicates[1]["record_index"] == 3
+    assert duplicates[1]["duplicate_of_index"] == 2
