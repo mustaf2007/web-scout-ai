@@ -181,3 +181,43 @@ def build_coverage_report(
         ).items())),
         "scope_note": "Counts describe records actually collected; they do not measure undiscovered URLs or total source coverage.",
     }
+
+def prioritize_urls_by_date(
+    urls: Iterable[str],
+    *,
+    start_date: str,
+    end_date: str,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Prioritize URLs with explicit in-window dates without discarding unknown dates.
+
+    Date evidence is limited to full YYYY-MM-DD paths. Unknown dates remain in
+    the candidate list after in-window URLs; out-of-window URLs are last.
+    """
+    start = date.fromisoformat(start_date)
+    end = date.fromisoformat(end_date)
+    if end < start:
+        raise ValueError("end_date must be on or after start_date")
+    unique = list(dict.fromkeys(str(url) for url in urls))
+    ranked: list[tuple[int, int, str, str | None]] = []
+    diagnostics: list[dict[str, Any]] = []
+    for index, url in enumerate(unique):
+        published = infer_publication_date({"source_url": url})
+        if published is None:
+            bucket = 1
+            status = "unknown_date"
+        elif start <= date.fromisoformat(published) <= end:
+            bucket = 0
+            status = "in_window"
+        else:
+            bucket = 2
+            status = "outside_window"
+        ranked.append((bucket, index, url, published))
+        diagnostics.append({
+            "url": url,
+            "publication_date": published,
+            "date_scope": status,
+            "original_order": index,
+        })
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in ranked], diagnostics
+
