@@ -49,6 +49,7 @@ def test_somalia_world_bank_regression_has_66_continuous_observations():
         source_evidence = json.loads(source["evidence_text"], parse_float=Decimal)
         assert row["value"] == source_evidence["value"]
         assert row["evidence_hash"] == source["evidence_hash"]
+        assert row["record_id"] == source["record_id"]
         assert row["source_url"] == source["source_url"]
 
 
