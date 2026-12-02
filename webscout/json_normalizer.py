@@ -22,7 +22,7 @@ DEFAULT_MAX_BYTES = 10_000_000
 DEFAULT_MAX_RECORDS = 20_000
 
 
-def json_dumps_preserving_numbers(value: Any, *, ensure_ascii: bool = False, indent: int | None = None) -> str:
+def json_dumps_preserving_numbers(value: Any, *, ensure_ascii: bool = False, indent: int | None = None, sort_keys: bool = False) -> str:
     """Serialize Decimal values as JSON number tokens rather than quoted strings."""
     decimal_tokens: dict[str, str] = {}
 
@@ -39,14 +39,14 @@ def json_dumps_preserving_numbers(value: Any, *, ensure_ascii: bool = False, ind
             return [prepare(child) for child in item]
         return item
 
-    encoded = json.dumps(prepare(value), ensure_ascii=ensure_ascii, indent=indent)
+    encoded = json.dumps(prepare(value), ensure_ascii=ensure_ascii, indent=indent, sort_keys=sort_keys)
     for marker, number in decimal_tokens.items():
         encoded = encoded.replace(json.dumps(marker), number)
     return encoded
 
 
 def _evidence(value: Any) -> tuple[str, str]:
-    raw = json_dumps_preserving_numbers(value, ensure_ascii=False)
+    raw = json_dumps_preserving_numbers(value, ensure_ascii=False, sort_keys=True)
     return raw[:20_000], hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -293,7 +293,7 @@ def flag_duplicate_observations(observations: list[dict[str, Any]]) -> list[dict
     for observation in observations:
         row = dict(observation)
         warnings = list(row.get("quality_warnings") or [])
-        key_parts = (row.get("country_code"), row.get("indicator_code"), row.get("year"))
+        key_parts = (row.get("country_code") or row.get("country_id") or row.get("country"), row.get("indicator_code") or row.get("indicator"), row.get("year"))
         if all(value not in (None, "") for value in key_parts):
             key = tuple(str(value) for value in key_parts)
             counts[key] += 1
@@ -367,13 +367,18 @@ def normalize_json_payload(
                 "evidence_hash": row["evidence_hash"],
                 "evidence": row["evidence"],
                 "fields": {
-                    "country": row["country"], "country_code": row["country_code"],
+                    "country": row["country"], "country_id": row["country_id"],
+                    "country_iso3_code": row["country_iso3_code"], "country_code": row["country_code"],
                     "indicator": row["indicator"], "indicator_code": row["indicator_code"],
-                    "year": row["year"], "value": row["value"], "unit": row["unit"],
+                    "year": row["year"], "value": row["value"],
+                    "original_numeric_value": row["original_numeric_value"],
+                    "value_display": row["value_display"], "unit": row["unit"],
                     "observation_status": row["observation_status"], "decimal": row["decimal"],
                     "source_provider": row["source_provider"],
+                    "source_organization": row["source_organization"],
                     "source_database_id": row["source_database_id"],
                     "source_last_updated": row["source_last_updated"],
+                    "record_id": row["record_id"],
                 },
             }
             for row in observations
@@ -480,6 +485,21 @@ def normalize_json_payload(
             warnings.append("No nested arrays of JSON objects were found; raw JSON remains available without inferred records")
 
 
+    return {
+        "normalization_status": "complete" if not warnings else "complete_with_warnings",
+        "normalization_method": method,
+        "source_url": source_url,
+        "retrieval_metadata": dict(retrieval_metadata or {}),
+        "raw_record_count": len(observations) if wb is not None else len(normalized),
+        "normalized_records": normalized,
+        "statistical_observations": observations,
+        "metadata": metadata,
+        "pagination": pagination,
+        "missing_value_count": missing_count,
+        "warnings": warnings,
+    }
+
+
 def collect_statistical_observations(
     records: list[dict[str, Any]],
     json_normalizations: list[tuple[dict[str, Any], dict[str, Any]]],
@@ -528,7 +548,7 @@ def observations_to_csv(observations: list[dict[str, Any]]) -> str:
 
     def cell(value: Any) -> str:
         if value is None:
-            return r"\N"
+            return r"\\N"
         if isinstance(value, Decimal):
             return format(value, "f")
         if isinstance(value, (dict, list, tuple)):
@@ -540,18 +560,3 @@ def observations_to_csv(observations: list[dict[str, Any]]) -> str:
     for row in observations:
         writer.writerow({key: cell(row.get(key)) for key in fieldnames})
     return buffer.getvalue()
-
-
-    return {
-        "normalization_status": "complete" if not warnings else "complete_with_warnings",
-        "normalization_method": method,
-        "source_url": source_url,
-        "retrieval_metadata": dict(retrieval_metadata or {}),
-        "raw_record_count": len(observations) if wb is not None else len(normalized),
-        "normalized_records": normalized,
-        "statistical_observations": observations,
-        "metadata": metadata,
-        "pagination": pagination,
-        "missing_value_count": missing_count,
-        "warnings": warnings,
-    }
