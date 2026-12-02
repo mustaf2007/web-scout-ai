@@ -89,6 +89,7 @@ def test_world_bank_country_indicator_and_source_fields_are_complete_without_inv
     assert row["observation_status"] == ""
     assert row["source_organization"] is None
     assert row["source_url"] == WB_URL
+    assert "Unit field is blank" in " ".join(row["quality_warnings"])
     assert row["extraction_method"] == "world_bank_api"
     assert row["evidence"] and row["evidence_hash"] and row["record_id"]
 
