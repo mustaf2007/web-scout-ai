@@ -14,7 +14,7 @@ from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
-from webscout.json_normalizer import flag_duplicate_observations, normalize_json_payload
+from webscout.json_normalizer import (\n    collect_statistical_observations, json_dumps_preserving_numbers,\n    normalize_json_payload, observations_to_csv, observations_to_json,\n)
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -206,19 +206,16 @@ if records:
     st.divider()
     st.markdown('<p class="ws-section-kicker">02 / Evidence and outputs</p>', unsafe_allow_html=True)
     st.subheader("Collection results")
-    observations = [item for record in records for item in record.get("statistical_observations", [])]
     json_records = [record for record in records if record.get("document_type") == "json"]
     json_normalizations = [
         (record, normalize_json_payload(
-            record.get("json_data"),
+            record.get("_json_raw_text") or record.get("json_data"),
             record.get("source_url", ""),
             retrieval_metadata=record.get("provenance", {}),
         ))
         for record in json_records
     ]
-    for _json_source, normalized_result in json_normalizations:
-        observations.extend(normalized_result.get("statistical_observations", []))
-    observations = flag_duplicate_observations(observations)
+    observations = collect_statistical_observations(records, json_normalizations)
 
     def api_endpoint_key(source_url: str) -> str:
         parts = urlsplit(source_url)
@@ -381,7 +378,17 @@ if records:
     q1.metric("Validated", statuses.get("validated", 0))
     q2.metric("Needs review", statuses.get("needs_review", 0))
     q3.metric("Incomplete", statuses.get("incomplete", 0))
-    st.caption("Candidate observations are not automatically research-ready. Check each observation's source evidence and quality status.")
+    missing_observation_values = sum(item.get("source_value") is None for item in observations)
+    duplicate_observations = sum(
+        any("Duplicate country-indicator-year" in warning for warning in item.get("quality_warnings", []))
+        for item in observations
+    )
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total extracted records", len(records) + len(generic_records))
+    m2.metric("Universal records", len(generic_records))
+    m3.metric("Missing observation values", missing_observation_values)
+    m4.metric("Duplicate observations", duplicate_observations)
+    st.caption("Total extracted records counts collected resources plus generic universal records; statistical observations are a classified view of source records and are counted separately. Candidate observations are not automatically research-ready.")
     c5, c6 = st.columns(2)
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
@@ -395,11 +402,11 @@ if records:
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
     tabs = st.tabs(["Collected pages & documents", "Universal records", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs", "Images & OCR"])
     with tabs[0]:
-        df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html"], errors="ignore")
+        df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html", "_json_raw_text"], errors="ignore")
         st.dataframe(df, use_container_width=True, hide_index=True)
         a, b = st.columns(2)
         a.download_button("Download all records (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
-        b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
+        b.download_button("Download all records (JSON)", json_dumps_preserving_numbers(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
         st.caption("Separate from statistical observations. Supports repeated HTML cards/lists, HTML tables, JSON-LD arrays, PDF text-layer tables, CSV/Excel/Office tables, repeated JSON/XML structures, and explicitly labelled narrative fields in PDF, Word and PowerPoint text. Narrative candidates require human review; unstated values are never inferred.")
@@ -408,7 +415,7 @@ if records:
             st.metric("Repeated items extracted", len(generic_df))
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
             st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
-            st.download_button("Download universal records (JSON)", json.dumps(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
+            st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
             st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
 
@@ -464,7 +471,7 @@ if records:
             )
             b.download_button(
                 "Download reviewed observations (JSON)",
-                json.dumps(reviewed_records, ensure_ascii=False, indent=2).encode("utf-8"),
+                json_dumps_preserving_numbers(reviewed_records, ensure_ascii=False, indent=2).encode("utf-8"),
                 "webscout_reviewed_observations.json",
                 "application/json",
                 use_container_width=True,
@@ -495,7 +502,7 @@ if records:
             )
             st.download_button(
                 "Download evidence summary (JSON)",
-                json.dumps(brief, ensure_ascii=False, indent=2).encode("utf-8"),
+                json_dumps_preserving_numbers(brief, ensure_ascii=False, indent=2).encode("utf-8"),
                 "webscout_evidence_summary.json",
                 "application/json",
             )
@@ -532,7 +539,7 @@ if records:
                                 st.warning(candidate_warning)
                         st.download_button(
                             "Download OCR table candidates (JSON)",
-                            json.dumps(candidates, ensure_ascii=False, indent=2).encode("utf-8"),
+                            json_dumps_preserving_numbers(candidates, ensure_ascii=False, indent=2).encode("utf-8"),
                             f"pdf_{index}_ocr_table_candidates.json",
                             "application/json",
                             use_container_width=True,
@@ -676,7 +683,7 @@ if records:
                         )
                         b.download_button(
                             "Download normalized records (JSON)",
-                            json.dumps(normalized_rows, ensure_ascii=False, indent=2).encode("utf-8"),
+                            json_dumps_preserving_numbers(normalized_rows, ensure_ascii=False, indent=2).encode("utf-8"),
                             f"webscout_json_records_{index}.json",
                             "application/json",
                             key=f"json_normalized_json_{index}",
@@ -691,14 +698,14 @@ if records:
                         a, b = st.columns(2)
                         a.download_button(
                             "Download observations (CSV)",
-                            observation_frame.drop(columns=["source_evidence"], errors="ignore").to_csv(index=False).encode("utf-8-sig"),
+                            observations_to_csv(observation_rows).encode("utf-8-sig"),
                             f"webscout_json_observations_{index}.csv",
                             "text/csv",
                             key=f"json_observations_csv_{index}",
                         )
                         b.download_button(
                             "Download observations (JSON)",
-                            json.dumps(observation_rows, ensure_ascii=False, indent=2, default=str).encode("utf-8"),
+                            observations_to_json(observation_rows).encode("utf-8"),
                             f"webscout_json_observations_{index}.json",
                             "application/json",
                             key=f"json_observations_json_{index}",
@@ -738,7 +745,7 @@ if records:
                     st.text(record.get("text", "") or "No OCR text was extracted. Enable image OCR and select installed languages to recognize text.")
                     st.download_button(
                         "Download image extraction JSON",
-                        json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"),
+                        json_dumps_preserving_numbers(record, ensure_ascii=False, indent=2).encode("utf-8"),
                         f"webscout_image_{index}.json",
                         "application/json",
                         key=f"image_ocr_download_{index}",
