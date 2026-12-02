@@ -74,7 +74,7 @@ def test_date_prioritisation_puts_in_window_first_and_retains_unknown_and_out_of
     )
     assert ordered == [urls[2], urls[3], urls[4], urls[1], urls[0], urls[5]]
     assert [item["date_scope"] for item in diagnostics] == [
-        "outside_window", "unknown_date", "in_window", "in_window"
+        "outside_window", "unknown_date", "in_window", "in_window", "in_window", "outside_window"
     ]
 
 
