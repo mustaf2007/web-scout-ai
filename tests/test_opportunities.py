@@ -151,3 +151,18 @@ def test_missing_application_deadline_remains_blank():
     assert row is not None
     assert row["publication_date"] == "2024-05-02"
     assert "application_deadline" not in row
+
+
+def test_does_not_turn_a_vacancy_listing_page_into_one_opportunity():
+    listing = {
+        "source_url": "https://example.org/jobs",
+        "title": "Current Vacancies",
+        "text": (
+            "Posted on April 8, 2021. Deadline April 17, 2021. "
+            "Finance Assistant. Posted on April 9, 2021. Deadline April 18, 2021. "
+            "Browse more opportunities and apply through the portal. "
+            "This page lists several opportunities and links to their detail pages."
+        ),
+        "narrative_segments": [],
+    }
+    assert extract_single_page_opportunity(listing) is None
