@@ -1,4 +1,5 @@
 from webscout.research_quality import (
+    analyze_research_records,
     build_coverage_report,
     classify_research_record,
     deduplicate_research_records,
@@ -82,3 +83,30 @@ def test_date_prioritisation_rejects_invalid_or_reversed_window():
     import pytest
     with pytest.raises(ValueError):
         prioritize_urls_by_date([], start_date="2025-01-01", end_date="2024-12-31")
+
+
+
+def test_application_analysis_annotates_records_without_dropping_duplicate_candidates():
+    rows = [
+        {"source_url": "https://example.org/jobs/1", "title": "Data Analyst vacancy", "employer": "A", "publication_date": "2024-01-02"},
+        {"source_url": "https://example.org/jobs/1/", "title": "Data Analyst vacancy", "employer": "A", "publication_date": "2024-01-02"},
+        {"source_url": "https://example.org/scholarship", "title": "Data Science scholarship", "employer": "B", "publication_date": "2024-02-02"},
+    ]
+    result = analyze_research_records(
+        rows,
+        include_terms=["vacancy", "job"],
+        exclude_terms=["scholarship"],
+        years=[2024, 2025],
+    )
+    assert len(result["records"]) == 3
+    assert result["records"][0]["classification_status"] == "relevant"
+    assert result["records"][2]["classification_status"] == "excluded"
+    assert result["records"][1]["duplicate_candidate"] is True
+    assert result["coverage"]["record_count"] == 3
+    assert result["coverage"]["records_by_publication_year"] == {"2024": 3, "2025": 0}
+
+
+def test_application_analysis_does_not_classify_without_user_rules():
+    result = analyze_research_records([{"title": "Any record"}])
+    assert result["records"][0]["classification_status"] == "not_classified"
+    assert result["classification_configured"] is False
