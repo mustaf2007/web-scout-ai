@@ -2,6 +2,7 @@ import csv
 import io
 import json
 from decimal import Decimal
+from pathlib import Path
 
 from webscout.json_normalizer import (
     collect_statistical_observations,
@@ -17,36 +18,8 @@ WB_URL = (
 
 
 def _world_bank_fixture():
-    metadata = {
-        "page": 1,
-        "pages": 1,
-        "per_page": 100,
-        "total": 66,
-        "sourceid": "2",
-        "lastupdated": "2026-10-15",
-    }
-    rows = []
-    for year in range(1960, 2026):
-        if year == 2025:
-            value = "12995200000.2658"
-        elif year == 2017:
-            value = "7621501710.0012"
-        elif year == 1992:
-            value = "709297578.5"
-        else:
-            value = str(1_000_000_000 + year * 1_000_000)
-        row = {
-            "indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP (current US$)"},
-            "country": {"id": "SO", "value": "Somalia"},
-            "countryiso3code": "SOM",
-            "date": str(year),
-            "unit": "",
-            "obs_status": "",
-            "decimal": 0,
-        }
-        encoded = json.dumps(row, ensure_ascii=False)[:-1]
-        rows.append(encoded + ',"value":' + value + "}")
-    return "[" + json.dumps(metadata) + ",[" + ",".join(rows) + "]]"
+    fixture_path = Path(__file__).parent / "fixtures" / "somalia_gdp_world_bank.json"
+    return fixture_path.read_text(encoding="utf-8")
 
 
 def test_somalia_world_bank_regression_has_66_continuous_observations():
@@ -57,7 +30,7 @@ def test_somalia_world_bank_regression_has_66_continuous_observations():
     assert result["raw_record_count"] == 66
     assert len(observations) == 66
     assert {row["quality_status"] for row in observations} == {"needs_review"}
-    assert [row["year"] for row in observations] == list(range(1960, 2026))
+    assert sorted(row["year"] for row in observations) == list(range(1960, 2026))
     assert all(row["source_url"] == WB_URL for row in observations)
     assert all(row["evidence_hash"] and row["record_id"] for row in observations)
 
@@ -80,7 +53,7 @@ def test_world_bank_country_indicator_and_source_fields_are_complete_without_inv
         _world_bank_fixture(), WB_URL
     )["statistical_observations"][0]
 
-    assert row["country"] == "Somalia"
+    assert row["country"] == "Somalia, Fed. Rep."
     assert row["country_id"] == "SO"
     assert row["country_iso3_code"] == "SOM"
     assert row["indicator"] == "GDP (current US$)"
