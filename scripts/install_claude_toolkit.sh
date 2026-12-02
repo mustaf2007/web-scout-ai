@@ -6,9 +6,8 @@ if ! command -v npx >/dev/null 2>&1; then
   exit 1
 fi
 
+# Install only reviewed skills. Hooks, agents, commands and MCP servers are
+# intentionally excluded; see .claude/README.md for the rationale.
 npx --yes claude-code-templates@latest \
-  --skill security/vulnerability-scanner,development/code-reviewer,creative-design/frontend-design,development/senior-frontend \
-  --agent development-tools/code-reviewer,development-team/ui-ux-designer \
-  --command testing/generate-tests,utilities/code-review \
-  --hook security/secret-scanner \
+  --skill security/vulnerability-scanner,development/code-reviewer,creative-design/frontend-design \
   --yes
