@@ -12,7 +12,7 @@ from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
 from webscout.exports import records_to_csv
 from webscout.quality import summarize_collection_quality
-from webscout.research_quality import analyze_research_records, extract_requested_year_window
+from webscout.research_quality import analyze_research_records, build_coverage_report, extract_requested_year_window
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -449,6 +449,26 @@ if records:
     quality_col2.metric("Needs review", quality_summary["quality_status_counts"].get("needs_review", 0))
     quality_col3.metric("Missing source URLs", quality_summary["records_missing_source_url"])
     st.caption("Automated quality checks are screening signals, not human approval or proof of factual correctness.")
+    source_coverage = build_coverage_report(records, years=requested_years)
+    st.markdown("#### Source-page date coverage")
+    st.caption("These counts describe pages and documents actually collected, not every URL discovered in a sitemap or the source's complete archive.")
+    source_years = dict(source_coverage["observed_publication_year_counts"])
+    source_years.update({
+        year: source_coverage["records_by_publication_year"].get(year, 0)
+        for year in source_coverage["records_by_publication_year"]
+    })
+    if source_years:
+        st.dataframe(
+            pd.DataFrame([
+                {"Publication year": year, "Collected pages / documents": count}
+                for year, count in sorted(source_years.items())
+            ]),
+            use_container_width=True,
+            hide_index=True,
+        )
+    source_cov_col1, source_cov_col2 = st.columns(2)
+    source_cov_col1.metric("Collected source pages / documents", source_coverage["record_count"])
+    source_cov_col2.metric("Unknown publication dates", source_coverage["records_with_unknown_publication_date"])
     if partial_sources:
         st.warning(
             f"{len(partial_sources)} source(s) returned partial results or extraction warnings. "
