@@ -452,23 +452,26 @@ if records:
     source_coverage = build_coverage_report(records, years=requested_years)
     st.markdown("#### Source-page date coverage")
     st.caption("These counts describe pages and documents actually collected, not every URL discovered in a sitemap or the source's complete archive.")
-    source_years = dict(source_coverage["observed_publication_year_counts"])
-    source_years.update({
-        year: source_coverage["records_by_publication_year"].get(year, 0)
-        for year in source_coverage["records_by_publication_year"]
-    })
+    source_years = set(source_coverage["observed_publication_year_counts"])
+    source_years.update(source_coverage["records_by_publication_year"])
+    source_years.update(source_coverage["observed_url_date_evidence_year_counts"])
     if source_years:
         st.dataframe(
             pd.DataFrame([
-                {"Publication year": year, "Collected pages / documents": count}
-                for year, count in sorted(source_years.items())
+                {
+                    "Year": year,
+                    "Publication metadata records": source_coverage["observed_publication_year_counts"].get(year, 0),
+                    "URL date-path evidence (unverified)": source_coverage["observed_url_date_evidence_year_counts"].get(year, 0),
+                }
+                for year in sorted(source_years)
             ]),
             use_container_width=True,
             hide_index=True,
         )
-    source_cov_col1, source_cov_col2 = st.columns(2)
+    source_cov_col1, source_cov_col2, source_cov_col3 = st.columns(3)
     source_cov_col1.metric("Collected source pages / documents", source_coverage["record_count"])
     source_cov_col2.metric("Unknown publication dates", source_coverage["records_with_unknown_publication_date"])
+    source_cov_col3.metric("No full date in URL path", source_coverage["records_with_unknown_url_date_evidence"])
     if partial_sources:
         st.warning(
             f"{len(partial_sources)} source(s) returned partial results or extraction warnings. "
@@ -546,12 +549,18 @@ if records:
             coverage_col2.metric("Unknown publication dates", coverage["records_with_unknown_publication_date"])
             coverage_col3.metric("Duplicate candidates", len(research_analysis["duplicate_candidates"]))
             st.caption(coverage["scope_note"])
-            if coverage["records_by_publication_year"]:
+            if coverage["records_by_publication_year"] or coverage["url_date_evidence_by_year"]:
+                coverage_years = set(coverage["records_by_publication_year"])
+                coverage_years.update(coverage["url_date_evidence_by_year"])
                 st.dataframe(
-                    pd.DataFrame(
-                        [{"Publication year": year, "Collected records": count}
-                         for year, count in coverage["records_by_publication_year"].items()]
-                    ),
+                    pd.DataFrame([
+                        {
+                            "Year": year,
+                            "Publication metadata records": coverage["records_by_publication_year"].get(year, 0),
+                            "URL date-path evidence (unverified)": coverage["url_date_evidence_by_year"].get(year, 0),
+                        }
+                        for year in sorted(coverage_years)
+                    ]),
                     use_container_width=True,
                     hide_index=True,
                 )
