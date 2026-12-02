@@ -241,3 +241,48 @@ def test_world_bank_source_provider_and_update_metadata_are_preserved():
     assert row["source_last_updated"] == "2026-10-15"
     assert row["source_api_page"] == 1
     assert row["source_api_pages"] == 2
+
+
+def test_generic_json_field_mapping_promotes_only_explicit_complete_observations():
+    payload = {
+        "results": [{
+            "series": {"name": "GDP growth", "code": "GDP_GROWTH"},
+            "country": {"name": "Somalia", "iso3": "SOM"},
+            "period": "2025",
+            "amount": "3.1",
+            "unit": "%",
+        }]
+    }
+    result = normalize_json_payload(
+        payload,
+        "https://example.org/api/gdp",
+        field_mapping={
+            "indicator": "series.name",
+            "indicator_code": "series.code",
+            "geography": "country.name",
+            "country_iso3_code": "country.iso3",
+            "year": "period",
+            "value": "amount",
+            "unit": "unit",
+        },
+    )
+    assert len(result["statistical_observations"]) == 1
+    row = result["statistical_observations"][0]
+    assert row["indicator"] == "GDP growth"
+    assert row["country"] == "Somalia"
+    assert row["country_code"] == "SOM"
+    assert row["year"] == 2025
+    assert str(row["value"]) == "3.1"
+    assert row["unit"] == "%"
+    assert row["extraction_method"] == "generic_json_field_mapping"
+
+
+def test_generic_json_field_mapping_does_not_promote_incomplete_context():
+    payload = {"results": [{"metric": "GDP", "period": "2025", "amount": 3.1}]}
+    result = normalize_json_payload(
+        payload,
+        "https://example.org/api",
+        field_mapping={"indicator": "metric", "year": "period", "value": "amount"},
+    )
+    assert result["statistical_observations"] == []
+    assert len(result["normalized_records"]) == 1
