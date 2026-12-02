@@ -22,14 +22,6 @@ _DATE = (
     r"|\d{4}-\d{2}-\d{2}"
     r")"
 )
-_MONTHS = {
-    "jan": "%b", "january": "%B", "feb": "%b", "february": "%B",
-    "mar": "%b", "march": "%B", "apr": "%b", "april": "%B",
-    "may": "%b", "jun": "%b", "june": "%B", "jul": "%b", "july": "%B",
-    "aug": "%b", "august": "%B", "sep": "%b", "sept": "%b",
-    "september": "%B", "oct": "%b", "october": "%B", "nov": "%b",
-    "november": "%B", "dec": "%b", "december": "%B",
-}
 
 
 def _clean(value: object) -> str:
@@ -176,7 +168,8 @@ def extract_single_page_opportunity(
         field_evidence["application_deadline"] = deadline_evidence
 
     if "job_title" not in extracted:
-        extracted["job_title"] = title
+        fallback_title = re.split(r"\s+[-–—]\s+", title, maxsplit=1)[0].strip()
+        extracted["job_title"] = fallback_title or title
         field_evidence["job_title"] = title
 
     # Employer is accepted only from an explicit label or a short source
