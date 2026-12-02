@@ -1,0 +1,199 @@
+# WebScout AI — Baseline Data Collection Reliability Audit
+
+**Audit date:** 2026-12-02  
+**Repository:** `mustaf2007/web-scout-ai`  
+**Audited ref:** `fix/world-bank-observation-pipeline`  
+**Audited commit:** `d975eec32ad2a167225d231aed6ee3173e1c5b02`  
+**Pull request:** #39 (open; not merged)  
+**Audit branch:** `audit/data-collection-reliability`  
+**Scope:** Source-code and test-suite review plus the completed GitHub Actions checks on the audited commit. This is a baseline audit, not a certification of all public websites.
+
+## 1. Executive summary
+
+WebScout AI has a substantial deterministic extraction pipeline and automated fixture coverage for multiple document families. The latest CI run passed **177 tests with 3 skipped**, and the live World Bank integration workflow passed **3 tests**. The live tests cover the three Somalia World Bank indicator endpoints configured by the integration suite; the Somalia GDP regression fixture independently checks 66 annual observations from 1960–2025.
+
+These results demonstrate that selected code paths work. They do **not** demonstrate that the hosted Streamlit application reliably extracts content from arbitrary live websites, PDFs, spreadsheets, or third-party APIs. Most non-World-Bank format tests use generated fixtures and mocked HTTP responses.
+
+**Baseline verdict: PARTIALLY VERIFIED.** The app is suitable for controlled, source-by-source research collection with human review. It should not yet be represented as universally reliable or production-certified for arbitrary public-web extraction.
+
+## 2. Verified architecture
+
+The repository implements this broad pipeline:
+
+`Streamlit UI → bounded crawler → URL/robots checks → optional browser/OCR → format router → format-specific parser → evidence/relevance metadata → generic records/statistical observations → session display and exports`
+
+Key implementation areas:
+- `webscout/crawler.py`: bounded HTTP retrieval, robots policy, sitemap/feed discovery, same-host crawling, optional browser rendering, and response routing.
+- `webscout/safety.py`: public HTTP(S) URL validation and DNS preflight checks.
+- `webscout/discovery.py`: RSS/Atom, sitemap and raw JSON parsing.
+- `webscout/engines.py`: MIME/extension/signature-based document routing.
+- `webscout/extract.py`: HTML text, headings, links, metadata, tables and narrative segments.
+- `webscout/documents.py`: PDF and raster-image extraction, optional OCR.
+- `webscout/json_normalizer.py`: nested JSON normalization, World Bank adapter, statistical observation mapping and observation exports.
+- `webscout/records.py`: repeated HTML, table, JSON, XML and explicitly labelled narrative record extraction.
+- `webscout/statistics.py`: heuristic year/value extraction from tables.
+- `streamlit_app.py`: collection workflow, session-state results, review workspace and downloads.
+
+## 3. Source-type compatibility matrix
+
+The statuses below distinguish code-path support from live external-source verification.
+
+| Source type | Baseline status | Evidence and limitation |
+|---|---|---|
+| HTML | Partially verified | Parser and crawler fixtures exist. HTML text is bounded; table extraction is limited to the first 20 tables and page text is capped. No representative live-site extraction audit has been completed. |
+| PDF with text layer | Partially verified | PDF parser tests use mocked PDF objects/fixtures. Page/table provenance is implemented. No real public PDF corpus was validated in this audit. |
+| Scanned PDF / OCR | Experimental, partially verified | OCR is opt-in and bounded; tests mock OCR dependencies. OCR accuracy against real multilingual scanned reports is not established. |
+| PNG/JPEG/TIFF | Partially verified | Image metadata and OCR fixtures exist. OCR is opt-in and bounded. No live image-source accuracy evaluation was completed. |
+| JSON | Partially verified | Generic JSON preservation and normalization tests exist. Live API verification is limited to World Bank Indicators API cases. |
+| World Bank Indicators API v2 | Verified for tested cases | Live integration workflow passed 3 tests. GDP regression fixture checks 66 annual observations, source evidence, identity and precision. This does not certify other API providers. |
+| Generic paginated JSON APIs | Partial / not demonstrated end-to-end | Generic pagination metadata can be normalized, but crawler pagination is specifically implemented for recognized World Bank country/indicator endpoints. A generic next-link/cursor collector is not established. |
+| XML | Partially verified | XML routing and repeated-element extraction are covered by fixtures. No live XML portal was audited. |
+| CSV | Partially verified | CSV parser and record mapping are fixture-tested. Parser caps are applied; large-file completeness and real-world dialect edge cases were not live-verified. |
+| XLSX | Partially verified | XLSX parser fixtures exist. Legacy XLS is documented as unsupported. Large workbook completeness and formula/cache semantics need source-level verification. |
+| DOCX/PPTX | Partially verified | Format parser fixtures exist. Real public reports and complex layouts were not evaluated. |
+| RSS/Atom | Partially verified | Feed parser and discovery paths are fixture-tested. No live feed collection was evaluated. |
+| TXT/Markdown | Partially verified | Parser fixtures and line/paragraph provenance are present. No live source corpus was evaluated. |
+| HTML pagination / large websites | Not sufficiently verified | Sitemap and link discovery are implemented with page/depth/host limits. No live multi-page site completeness benchmark was run. |
+| Statistical tables in HTML/PDF | Heuristic / review required | Year/value extraction is implemented, but the README correctly identifies it as heuristic; candidates are not verified official statistics. |
+| Search-engine discovery | Unsupported | README says search-engine discovery is not implemented. |
+
+## 4. Automated verification completed
+
+### GitHub Actions on audited commit
+
+Commit: `d975eec32ad2a167225d231aed6ee3173e1c5b02`
+
+- Standard test workflow: **success** — `177 passed, 3 skipped`.
+  Run: https://github.com/mustaf2007/web-scout-ai/actions/runs/46860492233
+- Live World Bank integration workflow: **success** — `3 passed`.
+  Run: https://github.com/mustaf2007/web-scout-ai/actions/runs/46860485980
+
+The standard workflow also completed dependency installation, Chromium installation, Tesseract installation, and compile checks successfully.
+
+### Somalia GDP regression
+
+Fixture-backed regression coverage asserts:
+- 66 records;
+- annual years 1960–2025;
+- exact source values compared against the retained TSV source export;
+- source URL, evidence hash and record ID consistency;
+- decimal precision and null handling;
+- export consistency and duplicate handling in the associated regression suite.
+
+This fixture is a strong regression test, but a fixture is not a substitute for repeated live comparisons with the source API.
+
+### Format routing tests
+
+The crawler format-routing test exercises 12 format families using generated or fake responses. The PDF branch in that routing test substitutes a fake PDF extractor. Separate PDF tests also use mocked PDF parser objects. These are valuable deterministic tests, but they are not end-to-end validation against live websites and real-world documents.
+
+## 5. Confirmed limitations and risks
+
+### Finding A — External-source coverage is narrow
+**Severity: Medium — verification gap**
+
+Only World Bank API live integration was observed passing. FAOSTAT, FAO publications, African Development Bank, UN portals, Somalia national statistics sources, academic publishers and live public PDF reports were not tested through the actual WebScout crawler in this audit.
+
+**Impact:** The app's behavior on those domains, formats, redirects, response headers, rate limits and page structures remains unknown.
+
+**Recommended action:** Add a controlled live-source evaluation suite with a small set of stable, permitted URLs, explicit expected outputs and separate network-dependent CI. Do not equate HTTP 200 with successful extraction.
+
+### Finding B — Generic API pagination is not a general collector
+**Severity: Medium — functional limitation**
+
+The crawler queues subsequent pages for the recognized World Bank country/indicator API pattern. Generic JSON normalization can inspect common pagination metadata, but the crawler does not establish a general adapter for arbitrary next URLs, cursor tokens or provider-specific pagination contracts.
+
+**Impact:** Generic API datasets may be incomplete even when their payload contains pagination metadata.
+
+**Recommended action:** Add opt-in, explicitly configured pagination adapters (next URL, page parameter, cursor path, stop condition), each with safety validation, maximum-page budgets, duplicate detection and visible completeness status. Do not guess undocumented API pagination schemas.
+
+### Finding C — Generic JSON field mapping is not wired into the current Streamlit normalization call
+**Severity: Medium — UI/backend capability gap**
+
+The normalization library accepts a documented `field_mapping`, but the current `streamlit_app.py` call to `normalize_json_payload` supplies the payload, source URL and retrieval metadata without a user-provided field mapping.
+
+**Impact:** The library exposes a mapping capability, but the inspected UI flow does not currently let a user map a generic API's indicator, geography, year and value fields into statistical observations through that call.
+
+**Recommended action:** Add an explicit JSON API mapping panel with dotted-path validation, preview, provenance retention and a rule that incomplete mappings remain generic records. Add UI-level tests.
+
+### Finding D — Parser truncation limits need visible completeness reporting
+**Severity: Medium — data completeness risk**
+
+The code contains deliberate limits, including:
+- crawler page/depth and response-byte limits;
+- HTML text and table limits;
+- CSV row/column limits;
+- XLSX sheet/row/column limits;
+- document table/slide/paragraph limits;
+- repeated-record and JSON normalization limits.
+
+The JSON normalizer has explicit warnings for its payload and record caps. Other format parsers also apply hard caps; the audit did not establish that every cap is surfaced consistently in the record, UI and export metadata.
+
+**Impact:** A user may mistake a bounded extraction for a complete source dataset if the relevant limit is not visible at the point of use.
+
+**Recommended action:** Standardize `truncated`, `limit_name`, `limit_value`, `items_seen`, `items_extracted` and `completeness_status` metadata across every parser and display it beside counts and exports. Add boundary tests for each parser.
+
+### Finding E — DNS rebinding / network egress protection remains a known security risk
+**Severity: High before accepting arbitrary untrusted URLs**
+
+The URL validator performs DNS preflight validation, but the HTTP client and Chromium resolve hostnames again at connection time. The README and UI explicitly acknowledge that this does not eliminate DNS rebinding and that the hosted deployment does not provide verified network-level egress isolation.
+
+**Impact:** Application-level preflight alone is not a complete SSRF defense for arbitrary user-supplied URLs.
+
+**Recommended action:** Before allowing untrusted users to submit arbitrary URLs, use network-level egress controls or an isolated fetch/browser worker that blocks private, loopback, link-local, reserved and metadata-service destinations at connection time, including after redirects and DNS changes. Keep browser rendering disabled for untrusted targets until that boundary is enforced. Do not weaken current safeguards.
+
+### Finding F — Session-only collection history
+**Severity: Low / product limitation**
+
+The README states that persistent job queues, database-backed history, accounts and multi-tenancy are not implemented. The inspected UI stores collection results in Streamlit session state.
+
+**Impact:** Results and review decisions are not a durable, shared collection history.
+
+**Recommended action:** If durable research projects are required, design persistence and job management separately, with explicit retention, access control and provenance requirements.
+
+### Finding G — Browser rendering and OCR remain experimental
+**Severity: Medium — quality limitation**
+
+Both are opt-in. Browser rendering can be incomplete when pages depend on third-party CDNs or blocked resources. OCR is bounded and can contain recognition errors. OCR-derived table candidates remain review-only.
+
+**Recommended action:** Evaluate representative JavaScript-heavy websites and real scanned multilingual reports, report per-page extraction status and retain human verification for OCR/table candidates.
+
+## 6. What works based on current evidence
+
+- The application routes the tested set of 12 document families through format-specific code paths.
+- The standard CI suite passes on the audited commit.
+- The three live World Bank integration tests pass.
+- The Somalia GDP fixture regression validates 66 observations and preserves source values/evidence identifiers.
+- The World Bank adapter retains decimal-safe numeric values, null distinctions and observation provenance.
+- The application includes source evidence, extraction-method labels and provenance fields in multiple record paths.
+- robots.txt is enforced in the UI and the crawler fails closed when the robots policy cannot be verified, except when the robots resource explicitly returns 404/410.
+- The application documents unsupported formats and important limitations rather than claiming universal compatibility.
+
+## 7. Not verified in this audit
+
+- Live extraction accuracy for non-World-Bank websites, APIs and documents.
+- Live HTML pagination completeness across a representative multi-page site.
+- Generic API cursor/next-link pagination.
+- Real-world table fidelity for complex PDFs, scanned reports and spreadsheets.
+- Full UI interaction testing in the hosted Streamlit deployment.
+- Hosted deployment runtime behavior after the audited commit.
+- Network-level SSRF/DNS-rebinding protection.
+- Performance under concurrent users or large-scale collection.
+- Durable persistence, job recovery and multi-user isolation.
+
+## 8. Prioritized next steps
+
+1. **P0 security boundary:** establish and test network-level egress protection before accepting arbitrary untrusted URLs.
+2. **P1 completeness reporting:** make every parser/crawler cap visible in result metadata, UI and exports.
+3. **P1 generic API mapping:** connect user-defined dotted-path mappings to the Streamlit JSON API workflow.
+4. **P1 generic pagination:** implement explicit provider/config-driven pagination with strict page budgets and provenance.
+5. **P2 live-source matrix:** evaluate a representative set of public HTML, PDF, CSV/XLSX, XML and API sources (including FAO, AfDB, UN and national statistics portals where access is permitted).
+6. **P2 hosted UI verification:** test collection, result review, filtering and downloads against the deployed app, without deploying this branch.
+7. **P3 persistence:** consider durable project history and background jobs only if product requirements call for them.
+
+## 9. Final assessment
+
+**Status: PARTIALLY VERIFIED — suitable for controlled, human-reviewed collection on tested paths; not yet certified for reliable collection across arbitrary public sources.**
+
+Do not advertise universal source coverage or complete extraction. The most valuable engineering work now is not a broad rewrite: close the egress security gap, expose truncation/completeness metadata, connect generic API mappings in the UI, and add evidence-backed live-source tests beyond World Bank.
+
+No production code was changed during this baseline audit. No merge or deployment was performed.
