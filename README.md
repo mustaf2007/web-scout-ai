@@ -109,10 +109,26 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Browser rendering is experimental and does not guarantee compatibility with every JavaScript framework or site.
 - OCR output can contain recognition errors and is not a substitute for human verification.
 - Legacy XLS files, ODT/ODS/ODP, SVG and other unsupported raster formats, audio and video are not yet supported by the current extraction engines.
-- API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented.
+- API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented. Generic JSON APIs are paginated only when their response exposes an explicit same-origin `next` URL; opaque cursor tokens and provider-specific page-number parameters require a future explicit adapter.
 - Search-engine discovery, scheduled jobs, persistent job queues, database-backed history, user accounts and multi-tenancy are not yet implemented.
 - PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
 - Response bodies are read incrementally and stopped when the configured byte limit is exceeded; robots.txt uses a separate 256 KB cap. This bounds response-body buffering in the HTTP crawler.
+
+### Generic JSON API field mapping and explicit next-link pagination
+
+The JSON API results workflow accepts an optional JSON mapping from supported output fields to dotted paths in each source object. This mapping is explicit and user-configured; incomplete records are retained as generic JSON evidence and are not promoted to statistical observations. For example:
+
+```json
+{
+  "indicator": "series.name",
+  "geography": "country.name",
+  "year": "period",
+  "value": "amount",
+  "unit": "unit"
+}
+```
+
+For generic JSON APIs, the crawler follows a pagination URL only when the response exposes an explicit `next` URL in recognized pagination metadata. The next URL must resolve to the same origin as the source endpoint and passes the normal public-URL validation. The configured maximum-pages limit still applies. Opaque cursors and guessed `page=N` parameters are deliberately not followed automatically.
 
 ### Nested JSON API normalization
 
