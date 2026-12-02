@@ -5,7 +5,11 @@ import json
 import pytest
 
 from webscout.engines import extract_response
-from webscout.json_normalizer import (\n    flag_duplicate_observations, normalize_json_payload, observations_to_json,\n)
+from webscout.json_normalizer import (
+    flag_duplicate_observations,
+    normalize_json_payload,
+    observations_to_json,
+)
 from webscout.models import ExtractionPlan
 from webscout.records import extract_json_records
 
