@@ -16,6 +16,7 @@ from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
 from webscout.json_normalizer import (
     collect_statistical_observations,
+    count_unique_extracted_records,
     json_dumps_preserving_numbers,
     normalize_json_payload,
     observations_to_csv,
@@ -390,11 +391,11 @@ if records:
         for item in observations
     )
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Total extracted records", len(records) + len(generic_records))
+    m1.metric("Total extracted records", count_unique_extracted_records(generic_records, observations))
     m2.metric("Universal records", len(generic_records))
     m3.metric("Missing observation values", missing_observation_values)
     m4.metric("Duplicate observations", duplicate_observations)
-    st.caption("Total extracted records counts collected resources plus generic universal records; statistical observations are a classified view of source records and are counted separately. Candidate observations are not automatically research-ready.")
+    st.caption("Total extracted records counts unique source-row IDs across Universal Records and Statistical Observations; document/page counts are shown separately above. Candidate observations are not automatically research-ready.")
     c5, c6 = st.columns(2)
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
