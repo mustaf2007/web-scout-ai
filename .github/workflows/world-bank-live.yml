@@ -5,6 +5,7 @@ on:
     branches:
       - feat/universal-json-api-normalization
       - fix/world-bank-observation-pipeline
+      - feature/collection-reliability
   workflow_dispatch:
 
 permissions:
