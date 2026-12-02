@@ -114,6 +114,18 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
 - Response bodies are read incrementally and stopped when the configured byte limit is exceeded; robots.txt uses a separate 256 KB cap. This bounds response-body buffering in the HTTP crawler.
 
+
+### Extraction completeness and truncation reporting
+
+Format-specific results expose a common completeness contract where the parser can identify its configured limits:
+
+- `extraction_status`: `completed` or `completed_with_warnings` (normalization can also report `invalid` or `limited`).
+- `completeness_status`: `complete`, `partial` or `failed`.
+- `is_truncated`: whether a known parser or normalization cap omitted output.
+- `extraction_warnings`: source-specific explanations of limits or extraction warnings.
+
+The contract is implemented for HTML, PDF, raster-image OCR, RSS/Atom, plain text, Markdown, CSV, XLSX, DOCX, PPTX, XML and JSON normalization. The results workspace summarizes partial sources and warnings. A `complete` status means no configured limit or warning was detected by the parser; it does not prove that the source website exposed every record, that undiscovered pages do not exist, or that blocked content was accessible. Human review remains necessary, especially for scanned OCR, heuristic table extraction and dynamic websites.
+
 ### Generic JSON API field mapping and explicit next-link pagination
 
 The JSON API results workflow accepts an optional JSON mapping from supported output fields to dotted paths in each source object. This mapping is explicit and user-configured; incomplete records are retained as generic JSON evidence and are not promoted to statistical observations. For example:
