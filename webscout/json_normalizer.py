@@ -524,10 +524,10 @@ def normalize_json_payload(
         "missing_value_count": missing_count,
         "warnings": warnings,
         "completeness_status": (
-            "partial" if any("record limit reached" in warning.lower() for warning in warnings)
+            "partial" if any("limit reached" in warning.lower() for warning in warnings)
             else "complete"
         ),
-        "is_truncated": any("record limit reached" in warning.lower() for warning in warnings),
+        "is_truncated": any("limit reached" in warning.lower() for warning in warnings),
         "extraction_warnings": warnings,
     }
 
