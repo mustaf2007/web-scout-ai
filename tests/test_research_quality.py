@@ -174,3 +174,16 @@ def test_classification_and_deduplication_support_extracted_field_aliases():
     _kept, duplicates = deduplicate_research_records(rows)
     assert len(duplicates) == 1
     assert duplicates[0]["deduplication_method"] == "title_employer_date"
+
+
+
+def test_coverage_preserves_observed_years_outside_requested_window():
+    report = build_coverage_report(
+        [
+            {"source_url": "https://example.org/2018/04/07/old/"},
+            {"source_url": "https://example.org/2020/04/07/current/"},
+        ],
+        years=range(2020, 2023),
+    )
+    assert report["records_by_publication_year"] == {"2020": 1, "2021": 0, "2022": 0}
+    assert report["observed_publication_year_counts"] == {"2018": 1, "2020": 1}
