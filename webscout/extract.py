@@ -62,6 +62,7 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
     # Preserve semantic text blocks separately from the flattened page text.
     # These segments support evidence-backed extraction without losing section context.
     narrative_segments = []
+    narrative_segment_truncated = False
     current_section = ""
     seen_blocks = set()
     for element in soup.find_all(["h1", "h2", "h3", "h4", "p", "li", "dt", "dd", "blockquote"]):
@@ -74,6 +75,8 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
         if block_text in seen_blocks:
             continue
         seen_blocks.add(block_text)
+        if len(block_text) > 4000:
+            narrative_segment_truncated = True
         narrative_segments.append({
             "text": block_text[:4000],
             "source_section": current_section,
@@ -82,8 +85,8 @@ def extract_page(html: str, url: str, fields: list[str], css_selectors: dict[str
     if len(narrative_segments) > 10000:
         is_truncated = True
         extraction_warnings.append("HTML narrative segment output was capped at 10,000 segments.")
-    if any(len(item["text"]) >= 4000 for item in narrative_segments):
-        extraction_warnings.append("One or more HTML narrative segments may have been capped at 4,000 characters.")
+    if narrative_segment_truncated:
+        extraction_warnings.append("One or more HTML narrative segments were capped at 4,000 characters.")
         is_truncated = True
     result["narrative_segments"] = narrative_segments[:10000]
     result["extraction_status"] = "completed_with_warnings" if extraction_warnings else "completed"
