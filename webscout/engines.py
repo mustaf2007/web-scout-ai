@@ -476,6 +476,25 @@ def extract_response(
     else:
         raise UnsupportedDocumentType(f"Unsupported content type {mime or 'unknown'} ({suffix or 'no extension'})")
 
+    if "completeness_status" not in record:
+        warnings = list(record.get("image_ocr_warnings", []))
+        truncated = False
+        if record.get("document_type") == "image":
+            frame_count = int(record.get("image_frame_count", 1) or 1)
+            processed_limit = max(1, min(int(image_ocr_max_pages), 5))
+            if image_ocr and frame_count > processed_limit:
+                truncated = True
+                warnings.append(
+                    f"Only the first {processed_limit} of {frame_count} image frames were considered."
+                )
+            page_records = record.get("image_page_extraction", [])
+            if any(len(str(page.get("text", ""))) > 12000 for page in page_records):
+                truncated = True
+                warnings.append("One or more image OCR page outputs exceeded the 12,000-character limit.")
+            if len(str(record.get("text", ""))) > 60000:
+                truncated = True
+                warnings.append("Combined image OCR text output was capped at 60,000 characters.")
+        record = _set_completeness(record, warnings, truncated=truncated)
     record["content_type"] = mime or "unknown"
     record["extraction_method"] = record.get("extraction_method", method)
     record["provenance"] = {
