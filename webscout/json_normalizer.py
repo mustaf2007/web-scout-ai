@@ -548,6 +548,22 @@ def collect_statistical_observations(
     return flag_duplicate_observations(output)
 
 
+def count_unique_extracted_records(
+    universal_records: list[dict[str, Any]],
+    observations: list[dict[str, Any]],
+) -> int:
+    """Count source rows once across raw universal and classified observation views."""
+    record_ids: set[str] = set()
+    unkeyed_rows = 0
+    for row in [*universal_records, *observations]:
+        record_id = row.get("record_id")
+        if record_id not in (None, ""):
+            record_ids.add(str(record_id))
+        else:
+            unkeyed_rows += 1
+    return len(record_ids) + unkeyed_rows
+
+
 def observations_to_json(observations: list[dict[str, Any]]) -> str:
     """Serialize the complete observation dataset, retaining Decimal number tokens."""
     return json_dumps_preserving_numbers(observations, ensure_ascii=False, indent=2)
