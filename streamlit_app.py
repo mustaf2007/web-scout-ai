@@ -717,6 +717,7 @@ if records:
                             key=f"json_observations_json_{index}",
                         )
                     st.caption(f"Source evidence is retained per normalized record. Missing source values: {normalized.get('missing_value_count', 0)}.")
+                    st.caption("In CSV exports, \\N denotes a null value; an empty field preserves a blank source value.")
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
     with tabs[9]:
