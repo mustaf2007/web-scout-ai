@@ -5,7 +5,7 @@ import json
 import pytest
 
 from webscout.engines import extract_response
-from webscout.json_normalizer import flag_duplicate_observations, normalize_json_payload
+from webscout.json_normalizer import (\n    flag_duplicate_observations, normalize_json_payload, observations_to_json,\n)
 from webscout.models import ExtractionPlan
 from webscout.records import extract_json_records
 
@@ -155,7 +155,7 @@ def test_max_record_limit_is_explicit():
 def test_csv_and_json_export_keep_normalized_fields():
     result = normalize_json_payload(wb_payload(), WB_URL)
     rows = result["statistical_observations"]
-    encoded_json = json.dumps(rows, ensure_ascii=False)
+    encoded_json = observations_to_json(rows)
     assert json.loads(encoded_json)[0]["source_url"] == WB_URL
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=["country", "indicator_code", "year", "value", "unit"])
