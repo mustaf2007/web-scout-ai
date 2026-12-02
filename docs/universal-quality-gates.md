@@ -87,3 +87,26 @@ QaranJobs is one domain-specific historical-vacancy regression case. It must
 sit alongside other source and format fixtures, including the World Bank API
 regression, rather than becoming a dependency of the general quality framework.
 
+## Application integration: research records
+
+The Universal Records results view now runs the shared research analysis helper
+on collected repeated records:
+
+- Researchers may optionally configure inclusion and exclusion terms in the
+  workspace. Terms are split on commas or new lines.
+- Each record receives a transparent classification label and matched-term
+  evidence. With no configured terms, records are labelled
+  `not_classified`, not incorrectly treated as irrelevant.
+- Duplicate candidates are reported with original input indices and the
+  matching method. They remain in the visible dataset and exports; the UI does
+  not silently remove them.
+- Coverage shows known publication dates, unknown dates and collected records
+  by requested year when the research objective contains an explicit year
+  range.
+
+The coverage panel is scoped to extracted Universal Records. It does not
+represent every source page, every discovered URL, or full archive completeness.
+Domain-specific terms must be selected for the research question. The
+QaranJobs fixture demonstrates one historical-vacancy use case and includes
+out-of-window, scholarship, career-advice and undated homepage examples.
+
