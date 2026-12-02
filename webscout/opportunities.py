@@ -121,9 +121,9 @@ def extract_single_page_opportunity(
     # The page title and substantive opportunity language must agree that this
     # is a detail page, not a generic home, category, or navigation page.
     opportunity_signal = re.search(
-        r"\b(job description|job requirements|vacancy|recruitment|position|"
-        r"terms of reference|consultancy|consultant|application deadline|"
-        r"employment type|how to apply)\b",
+        r"\b(job description|job requirements|terms of reference|consultancy|"
+        r"consultant|employment type|how to apply|project/consultancy title|"
+        r"scope of work|qualifications)\b",
         f"{title}\n{full_text}",
         flags=re.I,
     )
