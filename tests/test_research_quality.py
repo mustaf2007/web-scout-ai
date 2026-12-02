@@ -66,11 +66,13 @@ def test_date_prioritisation_puts_in_window_first_and_retains_unknown_and_out_of
         "https://example.org/archive/undated/",
         "https://example.org/2022/10/04/in-window/",
         "https://example.org/2020/01/01/in-window/",
+        "https://example.org/2021/archives/",
+        "https://example.org/2023/02/month-outside/",
     ]
     ordered, diagnostics = prioritize_urls_by_date(
         urls, start_date="2020-01-01", end_date="2022-12-31"
     )
-    assert ordered == [urls[2], urls[3], urls[1], urls[0]]
+    assert ordered == [urls[2], urls[3], urls[4], urls[1], urls[0], urls[5]]
     assert [item["date_scope"] for item in diagnostics] == [
         "outside_window", "unknown_date", "in_window", "in_window"
     ]
