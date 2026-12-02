@@ -14,7 +14,13 @@ from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
-from webscout.json_normalizer import (\n    collect_statistical_observations, json_dumps_preserving_numbers,\n    normalize_json_payload, observations_to_csv, observations_to_json,\n)
+from webscout.json_normalizer import (
+    collect_statistical_observations,
+    json_dumps_preserving_numbers,
+    normalize_json_payload,
+    observations_to_csv,
+    observations_to_json,
+)
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -624,7 +630,7 @@ if records:
                 {
                     "Source URL": source.get("source_url", ""),
                     "Title": source.get("title", ""),
-                    "Raw items": source.get("item_count", 0),
+                    "Raw items": normalized.get("raw_record_count", source.get("item_count", 0)),
                     "Normalization": normalized.get("normalization_method", ""),
                     "Normalized records": len(normalized.get("normalized_records", [])),
                     "Statistical observations": len(normalized.get("statistical_observations", [])),
