@@ -48,6 +48,7 @@ Strong writing and communication skills.""",
     assert row["application_deadline"] == "2021-04-17"
     assert row["location"] == "Ethiopia"
     assert row["opportunity_type"] == "employment"
+    assert row["classification"] == "employment"
     assert row["extraction_status"] == "partial"
     assert row["quality_status"] == "needs_review"
     assert row["extraction_warnings"]
@@ -118,6 +119,7 @@ SIDRA invites interested individual consultants/firm to submit proposals latest 
     assert row["publication_date"] == "2021-04-11"
     assert row["application_deadline"] == "2021-04-22"
     assert row["opportunity_type"] == "consultancy"
+    assert row["classification"] == "consultancy"
     assert "consultancy" in " ".join(row["classification_evidence"]).lower()
 
 
