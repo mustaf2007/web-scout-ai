@@ -182,39 +182,66 @@ def build_coverage_report(
         "scope_note": "Counts describe records actually collected; they do not measure undiscovered URLs or total source coverage.",
     }
 
+def _url_date_period(url: str) -> tuple[date, date, str] | None:
+    """Read explicit YYYY, YYYY/MM or YYYY/MM/DD date evidence from a URL path."""
+    path = urlsplit(url).path
+    match = re.search(r"/(20\\d{2})(?:/(0?[1-9]|1[0-2]))?(?:/(0?[1-9]|[12]\\d|3[01]))?(?:/|$)", path)
+    if not match:
+        return None
+    year = int(match.group(1))
+    month = int(match.group(2)) if match.group(2) else None
+    day = int(match.group(3)) if match.group(3) else None
+    try:
+        if month is None:
+            return date(year, 1, 1), date(year, 12, 31), "year"
+        if day is None:
+            from calendar import monthrange
+            return date(year, month, 1), date(year, month, monthrange(year, month)[1]), "month"
+        point = date(year, month, day)
+        return point, point, "day"
+    except ValueError:
+        return None
+
+
 def prioritize_urls_by_date(
     urls: Iterable[str],
     *,
     start_date: str,
     end_date: str,
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    """Prioritize URLs with explicit in-window dates without discarding unknown dates.
+    """Prioritize date-scoped URL paths while retaining unknown-date candidates.
 
-    Date evidence is limited to full YYYY-MM-DD paths. Unknown dates remain in
-    the candidate list after in-window URLs; out-of-window URLs are last.
+    YYYY, YYYY/MM and YYYY/MM/DD path segments are treated as date *period
+    evidence*, not verified publication dates. Periods overlapping the requested
+    window rank first, unknown dates second, and non-overlapping periods last.
     """
     start = date.fromisoformat(start_date)
     end = date.fromisoformat(end_date)
     if end < start:
         raise ValueError("end_date must be on or after start_date")
     unique = list(dict.fromkeys(str(url) for url in urls))
-    ranked: list[tuple[int, int, str, str | None]] = []
+    ranked: list[tuple[int, int, str]] = []
     diagnostics: list[dict[str, Any]] = []
     for index, url in enumerate(unique):
-        published = infer_publication_date({"source_url": url})
-        if published is None:
+        period = _url_date_period(url)
+        if period is None:
             bucket = 1
             status = "unknown_date"
-        elif start <= date.fromisoformat(published) <= end:
-            bucket = 0
-            status = "in_window"
+            period_start = period_end = precision = None
         else:
-            bucket = 2
-            status = "outside_window"
-        ranked.append((bucket, index, url, published))
+            period_start, period_end, precision = period
+            if period_start <= end and period_end >= start:
+                bucket = 0
+                status = "in_window"
+            else:
+                bucket = 2
+                status = "outside_window"
+        ranked.append((bucket, index, url))
         diagnostics.append({
             "url": url,
-            "publication_date": published,
+            "url_date_period_start": period_start.isoformat() if period_start else None,
+            "url_date_period_end": period_end.isoformat() if period_end else None,
+            "url_date_precision": precision,
             "date_scope": status,
             "original_order": index,
         })
