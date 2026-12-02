@@ -158,3 +158,19 @@ def test_historical_dates_support_older_years_and_explicit_ranges():
     assert extract_requested_year_window("Historical records from 1998–2002") == (
         "1998-01-01", "2002-12-31"
     )
+
+
+
+def test_classification_and_deduplication_support_extracted_field_aliases():
+    record = classify_research_record(
+        {"job_title": "Project Officer", "evidence_text": "The organisation invites applications for this position."},
+        include_terms=["applications", "position"],
+    )
+    assert record["classification_status"] == "relevant"
+    rows = [
+        {"source_url": "https://example.org/1", "job_title": "Project Officer", "organization": "Agency A", "published_date": "2024-02-03"},
+        {"source_url": "https://example.org/2", "job_title": "Project Officer", "organization": "Agency A", "published_date": "2024-02-03"},
+    ]
+    _kept, duplicates = deduplicate_research_records(rows)
+    assert len(duplicates) == 1
+    assert duplicates[0]["deduplication_method"] == "title_employer_date"
