@@ -1,0 +1,183 @@
+"""Reusable research-record classification, deduplication and coverage helpers.
+
+These deterministic helpers are intentionally transparent. They do not invent
+missing dates or silently merge records with insufficient identity evidence.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from datetime import date
+from typing import Any, Iterable, Mapping
+from urllib.parse import urlsplit, urlunsplit
+
+
+_DATE_PATTERNS = (
+    re.compile(r"(?<!\d)(20\d{2})[-_/](0?[1-9]|1[0-2])[-_/](0?[1-9]|[12]\d|3[01])(?!\d)"),
+    re.compile(r"/(20\d{2})/(0?[1-9]|1[0-2])/(0?[1-9]|[12]\d|3[01])(?:/|$)"),
+)
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        return " ".join(_text(item) for item in value)
+    if isinstance(value, Mapping):
+        return " ".join(_text(item) for item in value.values())
+    return str(value)
+
+
+def infer_publication_date(record: Mapping[str, Any]) -> str | None:
+    """Return an explicit ISO date from metadata or a full date in the URL.
+
+    Year-only URL paths are deliberately not converted into invented dates.
+    """
+    for key in ("publication_date", "published", "published_at", "date_published", "date"):
+        value = _text(record.get(key)).strip()
+        if not value:
+            continue
+        match = re.search(r"(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])", value)
+        if match:
+            try:
+                return date(int(match.group(1)), int(match.group(2)), int(match.group(3))).isoformat()
+            except ValueError:
+                pass
+    url = _text(record.get("source_url") or record.get("url"))
+    path = urlsplit(url).path
+    for pattern in _DATE_PATTERNS:
+        match = pattern.search(path)
+        if match:
+            try:
+                return date(int(match.group(1)), int(match.group(2)), int(match.group(3))).isoformat()
+            except ValueError:
+                continue
+    return None
+
+
+def classify_research_record(
+    record: Mapping[str, Any],
+    *,
+    include_terms: Iterable[str],
+    exclude_terms: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Classify with auditable lexical rules: relevant, excluded or uncertain."""
+    title = _text(record.get("title"))
+    content = " ".join(_text(record.get(key)) for key in (
+        "description", "text", "content", "narrative_segments", "headings"
+    ))
+    corpus = f" {title} {content} ".casefold()
+    def matches(terms: Iterable[str]) -> list[str]:
+        found = []
+        for term in terms:
+            normalized = str(term).strip()
+            if normalized and re.search(r"(?<!\w)" + re.escape(normalized.casefold()) + r"(?!\w)", corpus):
+                found.append(normalized)
+        return list(dict.fromkeys(found))
+    included = matches(include_terms)
+    excluded = matches(exclude_terms)
+    if excluded:
+        status = "excluded"
+        reason = "One or more configured exclusion terms matched."
+    elif included:
+        status = "relevant"
+        reason = "At least one configured inclusion term matched."
+    else:
+        status = "uncertain"
+        reason = "No configured inclusion or exclusion terms matched; manual review is needed."
+    return {
+        **dict(record),
+        "classification_status": status,
+        "classification_evidence": {
+            "include_matches": included,
+            "exclude_matches": excluded,
+            "reason": reason,
+        },
+    }
+
+
+def _canonical_url(value: Any) -> str:
+    raw = _text(value).strip()
+    if not raw:
+        return ""
+    parts = urlsplit(raw)
+    if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
+        return raw
+    path = parts.path.rstrip("/") or "/"
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, parts.query, ""))
+
+
+def _norm(value: Any) -> str:
+    return " ".join(_text(value).casefold().split())
+
+
+def deduplicate_research_records(
+    records: Iterable[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Deduplicate by canonical URL, then title/employer/date; retain audit trail."""
+    kept: list[dict[str, Any]] = []
+    duplicates: list[dict[str, Any]] = []
+    seen_urls: dict[str, int] = {}
+    seen_identity: dict[tuple[str, str, str], int] = {}
+    for index, source in enumerate(records):
+        row = dict(source)
+        url = _canonical_url(row.get("source_url") or row.get("url"))
+        identity = (
+            _norm(row.get("title") or row.get("job_title")),
+            _norm(row.get("employer") or row.get("organisation")),
+            _norm(infer_publication_date(row) or row.get("publication_date")),
+        )
+        duplicate_of = None
+        if url and url in seen_urls:
+            duplicate_of = seen_urls[url]
+        elif all(identity) and identity in seen_identity:
+            duplicate_of = seen_identity[identity]
+        if duplicate_of is not None:
+            duplicates.append({
+                "record_index": index,
+                "duplicate_of_index": duplicate_of,
+                "source_url": url or _text(row.get("source_url") or row.get("url")),
+                "deduplication_method": "canonical_url" if url and url in seen_urls else "title_employer_date",
+            })
+            continue
+        kept_index = len(kept)
+        kept.append(row)
+        if url:
+            seen_urls[url] = kept_index
+        if all(identity):
+            seen_identity[identity] = kept_index
+    return kept, duplicates
+
+
+def build_coverage_report(
+    records: Iterable[Mapping[str, Any]],
+    *,
+    years: Iterable[int] = (),
+) -> dict[str, Any]:
+    """Summarize observed record coverage; never imply undiscovered-source coverage."""
+    rows = [dict(row) for row in records]
+    requested_years = sorted(set(int(year) for year in years))
+    counts: Counter[str] = Counter()
+    unknown_dates = 0
+    for row in rows:
+        published = infer_publication_date(row)
+        if not published:
+            unknown_dates += 1
+        else:
+            counts[published[:4]] += 1
+    year_keys = [str(year) for year in requested_years]
+    return {
+        "record_count": len(rows),
+        "records_by_publication_year": {year: counts.get(year, 0) for year in year_keys}
+            if year_keys else dict(sorted(counts.items())),
+        "records_with_unknown_publication_date": unknown_dates,
+        "classification_counts": dict(sorted(Counter(
+            str(row.get("classification_status") or "not_classified") for row in rows
+        ).items())),
+        "quality_counts": dict(sorted(Counter(
+            str(row.get("quality_status") or "not_assessed") for row in rows
+        ).items())),
+        "scope_note": "Counts describe records actually collected; they do not measure undiscovered URLs or total source coverage.",
+    }
