@@ -30,4 +30,4 @@ def test_streamlit_workspace_surfaces_partial_extraction_warnings():
 
     assert not app.exception
     assert any("partial results or extraction warnings" in item.value for item in app.warning)
-    assert any("Only 2 of 3 PDF pages were processed." in item.value for item in app.markdown + app.text)
+    assert any("Only 2 of 3 PDF pages were processed." in item.value for item in list(app.markdown) + list(app.text))
