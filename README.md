@@ -83,7 +83,7 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Chromium is installed on first use if it is not already present. This first run can take several minutes and requires outbound access to the Playwright browser download host.
 - Browser requests are limited to approved public hosts, checked against robots.txt, and bounded by request count, timeout, per-resource bytes and total response bytes. Images, media and fonts are blocked. Redirects are blocked in browser mode rather than followed to an unchecked destination.
 - Same-host restrictions can prevent pages that depend on third-party CDNs from rendering completely. A page may still render partially if it depends on blocked resources.
-- Browser URL validation is an application-level safeguard, not a substitute for deployment-level network egress controls. Use an egress firewall or isolated browser worker for higher-assurance SSRF protection.
+- Browser URL validation is an application-level safeguard, not a substitute for deployment-level network egress controls. Use an egress firewall or isolated browser worker for higher-assurance SSRF protection. See [Deployment Network Security Hardening](docs/deployment-network-security-hardening.md) for the connection-time egress, DNS-rebinding and browser-isolation requirements. These controls are deployment requirements, not controls configured by this repository.
 
 ## Optional scanned-PDF OCR
 
