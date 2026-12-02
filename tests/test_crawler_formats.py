@@ -113,6 +113,7 @@ def test_crawler_routes_all_twelve_supported_format_families(monkeypatch):
         ("report.pdf", "application/pdf", b"%PDF-fixture", "pdf"),
         ("chart.png", "image/png", _png_bytes(), "image"),
         ("data.csv", "text/csv", b"Indicator,2025\nGDP growth,3.1%\n", "csv"),
+        ("data_plain_mime.csv", "text/plain", b"Indicator,2025\nGDP growth,3.1%\n", "csv"),
         ("data.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", _xlsx_bytes(), "xlsx"),
         ("report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", _docx_bytes(), "docx"),
         ("briefing.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", _pptx_bytes(), "pptx"),

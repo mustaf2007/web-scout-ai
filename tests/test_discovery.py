@@ -50,3 +50,18 @@ def test_access_diagnostics_are_explicit_and_do_not_recommend_bypass():
     assert "do not bypass" in guidance
     assert classify_http_response(429)[0] == "rate_limited"
     assert classify_http_response(404)[0] == "not_found"
+
+
+
+def test_feed_reports_partial_completeness_when_entry_limit_is_reached():
+    items = "".join(
+        f"<item><title>Report {index}</title><link>https://example.org/{index}</link></item>"
+        for index in range(201)
+    )
+    xml = f"<rss version='2.0'><channel><title>Updates</title>{items}</channel></rss>"
+    record = parse_feed(xml, "https://example.org/feed.xml")
+
+    assert record["entry_count"] == 200
+    assert record["completeness_status"] == "partial"
+    assert record["is_truncated"] is True
+    assert any("200 entries" in warning for warning in record["extraction_warnings"])

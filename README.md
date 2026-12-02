@@ -12,7 +12,7 @@ The Streamlit workspace includes a responsive visual system with four selectable
 ## Current capabilities
 
 ### Discovery and collection
-- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, response-size limits and per-page delays.
+- Public HTTP(S) crawling with bounded page/depth limits, same-host policy, timeouts, streaming response-byte limits and per-page delays.
 - Optional Playwright/Chromium rendering for JavaScript-dependent HTML pages. It is opt-in; static HTTP extraction remains the default.
 - robots.txt policy checks. The host is paused whenever the robots policy cannot be verified, including 401/403/429, other ambiguous 4xx/5xx responses, redirects, and server/network failures. Only an explicitly missing robots.txt resource (404/410) is treated as having no published rules.
 - Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal. RSS/Atom feeds mistakenly listed as sitemap resources are recognized and their entry links are treated as feed discovery candidates.
@@ -83,7 +83,7 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Chromium is installed on first use if it is not already present. This first run can take several minutes and requires outbound access to the Playwright browser download host.
 - Browser requests are limited to approved public hosts, checked against robots.txt, and bounded by request count, timeout, per-resource bytes and total response bytes. Images, media and fonts are blocked. Redirects are blocked in browser mode rather than followed to an unchecked destination.
 - Same-host restrictions can prevent pages that depend on third-party CDNs from rendering completely. A page may still render partially if it depends on blocked resources.
-- Browser URL validation is an application-level safeguard, not a substitute for deployment-level network egress controls. Use an egress firewall or isolated browser worker for higher-assurance SSRF protection.
+- Browser URL validation is an application-level safeguard, not a substitute for deployment-level network egress controls. Use an egress firewall or isolated browser worker for higher-assurance SSRF protection. See [Deployment Network Security Hardening](docs/deployment-network-security-hardening.md) for the connection-time egress, DNS-rebinding and browser-isolation requirements. These controls are deployment requirements, not controls configured by this repository.
 
 ## Optional scanned-PDF OCR
 
@@ -109,10 +109,54 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Browser rendering is experimental and does not guarantee compatibility with every JavaScript framework or site.
 - OCR output can contain recognition errors and is not a substitute for human verification.
 - Legacy XLS files, ODT/ODS/ODP, SVG and other unsupported raster formats, audio and video are not yet supported by the current extraction engines.
-- API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented.
+- API support is limited to public JSON endpoints supplied by the user or found through permitted same-host discovery; automatic OpenAPI schema discovery is not implemented. Generic JSON APIs are paginated only when their response exposes an explicit same-origin `next` URL; opaque cursor tokens and provider-specific page-number parameters require a future explicit adapter.
 - Search-engine discovery, scheduled jobs, persistent job queues, database-backed history, user accounts and multi-tenancy are not yet implemented.
 - PDF and statistical-table extraction are heuristic. Candidate observations are not verified official statistics; check source evidence, year, unit and context before analysis or publication.
-- Response and document limits are enforced to reduce resource-exhaustion risks.
+- Response bodies are read incrementally and stopped when the configured byte limit is exceeded; robots.txt uses a separate 256 KB cap. This bounds response-body buffering in the HTTP crawler.
+
+
+### Extraction completeness and truncation reporting
+
+Format-specific results expose a common completeness contract where the parser can identify its configured limits:
+
+- `extraction_status`: `completed` or `completed_with_warnings` (normalization can also report `invalid` or `limited`).
+- `completeness_status`: `complete`, `partial` or `failed`.
+- `is_truncated`: whether a known parser or normalization cap omitted output.
+- `extraction_warnings`: source-specific explanations of limits or extraction warnings.
+
+The contract is implemented for HTML, PDF, raster-image OCR, RSS/Atom, plain text, Markdown, CSV, XLSX, DOCX, PPTX, XML and JSON normalization. The results workspace summarizes partial sources and warnings. A `complete` status means no configured limit or warning was detected by the parser; it does not prove that the source website exposed every record, that undiscovered pages do not exist, or that blocked content was accessible. Human review remains necessary, especially for scanned OCR, heuristic table extraction and dynamic websites.
+
+### Generic JSON API field mapping and explicit next-link pagination
+
+The JSON API results workflow accepts an optional JSON mapping from supported output fields to dotted paths in each source object. This mapping is explicit and user-configured; incomplete records are retained as generic JSON evidence and are not promoted to statistical observations. For example:
+
+```json
+{
+  "indicator": "series.name",
+  "geography": "country.name",
+  "year": "period",
+  "value": "amount",
+  "unit": "unit"
+}
+```
+
+For generic JSON APIs, the crawler follows a pagination URL only when the response exposes an explicit `next` URL in recognized pagination metadata. The next URL must resolve to the same origin as the source endpoint and passes the normal public-URL validation. The configured maximum-pages limit still applies. Opaque cursors and guessed `page=N` parameters are deliberately not followed automatically.
+
+### Nested JSON API normalization
+
+The JSON APIs workspace preserves the original JSON payload and adds a separate normalization layer. Generic nested arrays of objects are flattened into evidence-backed raw JSON records; they are not automatically treated as statistics. A documented field mapping can expose selected dotted paths.
+
+The first statistical API adapter recognizes the World Bank Indicators API v2 response envelope (pagination metadata plus an observation array). It maps country identifiers and ISO3 codes, country and indicator names/codes, year, exact numeric value, unit, observation status and decimal metadata. The original value is preserved with decimal-safe parsing and serialization; the source `decimal` field is metadata and is never used to round the value. Null values remain null, blank source fields remain blank, duplicate country-indicator-year rows are retained and flagged, and each observation keeps its source URL, evidence text/hash, extraction method and record identifier. Pagination follows subsequent pages only for recognized World Bank country/indicator endpoints, within the global page budget and existing URL/robots safety checks.
+
+Generic APIs remain generic unless a documented dotted-path field mapping explicitly supplies indicator, geography, year and value context. Such mapped rows can then be classified as statistical observations; arbitrary JSON arrays are not automatically promoted. CSV and JSON observation exports contain the same records and fields. CSV uses `\\N` for null values while preserving empty strings as blank cells.
+
+The normalizer applies a 10 MB JSON payload limit and a 20,000-record default normalization cap. Limits produce visible warnings rather than silently implying complete extraction. Normalized records and statistical observations can be exported separately as CSV or JSON. Existing JSON extraction and other document-format engines remain compatible.
+
+Opt-in live integration tests for the three Somalia World Bank indicators are available with:
+
+    WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q tests/integration
+
+Routine CI uses deterministic fixtures and skips live network tests. A dedicated GitHub Actions workflow runs these live checks on updates to the feature branch and can be manually dispatched after merge. To run locally, set `WEBSCOUT_LIVE_API_TESTS=1` and run `python -m pytest -q tests/integration`. A passing fixture suite does not certify current external API availability or the correctness of every public API schema.
 
 ## Safety and responsible use
 
@@ -120,7 +164,7 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Respect site terms, robots.txt directives and rate limits.
 - Do not bypass authentication, paywalls, CAPTCHAs, bot protections or access controls.
 - Do not submit confidential, personal or regulated information.
-- Private/local addresses are blocked to reduce SSRF risk. Deployment-level network egress restrictions and a security review are still recommended.
+- Private/local addresses are blocked during URL preflight validation. This does not fully eliminate DNS rebinding because the HTTP client and Chromium perform their own connection-time DNS resolution. The hosted Streamlit deployment does not provide a verified network-level egress firewall in this repository. Use trusted public URLs only, keep browser rendering disabled for untrusted targets, and deploy behind public-destination egress controls before accepting arbitrary user-supplied URLs.
 
 ## Tests
 
@@ -211,3 +255,17 @@ This is deterministic extraction, not unrestricted semantic understanding: WebSc
 
 ### Markdown narrative documents
 Public `.md` and `.markdown` files, and responses served with Markdown MIME types, are parsed into evidence-backed narrative blocks. Heading context and source line ranges are retained; list items and table rows remain separate blocks. Fenced code examples are excluded from narrative extraction to reduce false-positive records. Extracted candidates still require explicit labelled values and human review; this is not unrestricted semantic interpretation.
+
+
+## Live integration checks
+
+Network-dependent tests are opt-in and run separately from the deterministic unit suite:
+
+```bash
+WEBSCOUT_LIVE_API_TESTS=1 python -m pytest -q -rs tests/integration/test_world_bank_live.py
+WEBSCOUT_LIVE_SOURCE_TESTS=1 python -m pytest -q -rs tests/integration/test_public_sources_live.py
+```
+
+The public-source smoke suite exercises the real crawler and parser against a small pinned/known set of public HTML, XML, CSV, JSON and PDF resources. The World Bank suite exercises the Somalia Indicators API, automatic page collection, normalization and CSV/JSON export integrity.
+
+Live integration results are snapshots of the tested endpoints and CI environment. A passing run does not certify arbitrary websites or guarantee that a provider will remain available. Tests honor robots.txt and may skip a source when permission cannot be established or the provider denies/rate-limits access. Do not disable robots checks to force a test to pass.

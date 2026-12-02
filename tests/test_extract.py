@@ -37,3 +37,31 @@ def test_extracts_semantic_narrative_segments_with_section_context():
     ]
     assert all(item["source_section"] == "Funding opportunities" for item in segments)
     assert [item["source_block"] for item in segments] == [1, 2, 3]
+
+
+
+def test_html_extraction_reports_text_truncation():
+    long_text = "A" * 30050
+    html = f"<html><body><h1>Long report</h1><p>{long_text}</p></body></html>"
+    result = extract_page(html, "https://example.com/long", ["text"])
+
+    assert len(result["text"]) == 30000
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("30,000 characters" in warning for warning in result["extraction_warnings"])
+
+
+def test_html_extraction_reports_link_and_table_caps():
+    links = "".join(f'<a href="/item/{index}">Item {index}</a>' for index in range(205))
+    tables = "".join(
+        f"<table><tr><td>Table {index}</td></tr></table>" for index in range(22)
+    )
+    html = f"<html><body>{links}{tables}</body></html>"
+    result = extract_page(html, "https://example.com/catalog", ["links", "tables"])
+
+    assert len(result["links"]) == 200
+    assert len(result["tables"]) == 20
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("200 links" in warning for warning in result["extraction_warnings"])
+    assert any("20 tables" in warning for warning in result["extraction_warnings"])

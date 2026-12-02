@@ -66,12 +66,20 @@ def parse_feed(content: bytes | str, source_url: str) -> dict:
     else:
         raise ValueError(f"Unsupported feed format: {root_name}")
 
+    warnings = []
+    truncated = len(items) > 200
+    if truncated:
+        warnings.append("Feed entry output was capped at 200 entries.")
     return {
         "source_url": source_url,
         "document_type": "feed",
         "title": feed_title,
         "feed_entries": entries,
         "entry_count": len(entries),
+        "extraction_status": "completed_with_warnings" if warnings else "completed",
+        "completeness_status": "partial" if truncated else "complete",
+        "is_truncated": truncated,
+        "extraction_warnings": warnings,
     }
 
 
@@ -97,7 +105,12 @@ def parse_json_document(content: bytes | str, source_url: str) -> dict:
     """Preserve a public JSON/API response without guessing its schema."""
     import json
 
-    parsed = json.loads(content)
+    raw_text = (
+        content.decode("utf-8-sig")
+        if isinstance(content, (bytes, bytearray))
+        else str(content)
+    )
+    parsed = json.loads(raw_text)
     if isinstance(parsed, list):
         item_count = len(parsed)
     elif isinstance(parsed, dict):
@@ -115,5 +128,6 @@ def parse_json_document(content: bytes | str, source_url: str) -> dict:
             if isinstance(parsed, dict) else ""
         ),
         "json_data": parsed,
+        "_json_raw_text": raw_text,
         "item_count": item_count,
     }

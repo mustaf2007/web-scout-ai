@@ -3,16 +3,25 @@ import importlib.util
 import json
 import os
 import shutil
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import pandas as pd
 import streamlit as st
 from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
-from webscout.schema import parse_record_schema
+from webscout.schema import parse_record_schema, parse_json_field_mapping
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
+from webscout.json_normalizer import (
+    collect_statistical_observations,
+    count_unique_extracted_records,
+    json_dumps_preserving_numbers,
+    normalize_json_payload,
+    observations_to_csv,
+    observations_to_json,
+)
 
 st.set_page_config(page_title="WebScout AI", page_icon="🕸️", layout="wide")
 
@@ -48,6 +57,7 @@ st.markdown('<p class="ws-section-kicker">01 / Research workspace</p>', unsafe_a
 st.markdown("### Define what you need to collect")
 st.write("Describe your research objective and provide public starting URLs. WebScout will build an extraction plan, collect permitted resources and organize the results for review.")
 st.info("Supported formats: HTML · PDF · Markdown (MD) · plain text (TXT) · PNG/JPEG/TIFF images · CSV · Excel (XLSX) · Word (DOCX) · PowerPoint (PPTX) · JSON · XML · RSS / Atom. Start with a public page or a direct public document URL. Results appear after a collection run.")
+st.warning("Use trusted public sources and documented APIs only. This hosted deployment validates public URLs before requests, but does not provide network-level egress isolation against every DNS-rebinding scenario. Keep JavaScript rendering off unless the source is trusted.")
 with st.sidebar:
     st.subheader("Crawl controls")
     max_pages = st.slider("Maximum pages", 1, 50, 10)
@@ -142,6 +152,14 @@ with st.container(border=True):
     with st.expander("Advanced extraction settings"):
         selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
         selectors_raw = st.text_area("Optional CSS selectors (JSON)", value="{}")
+        st.caption("For documented JSON APIs, map output fields to dotted paths in the source objects. Leave blank to keep records unclassified.")
+        json_field_mapping_raw = st.text_area(
+            "JSON API field mapping (JSON)",
+            value="",
+            height=110,
+            placeholder='{"indicator":"series.name","geography":"country.name","year":"date","value":"amount","unit":"unit"}',
+            help="Allowed outputs include indicator, indicator_code, country, geography, country_code, year, value, unit and source metadata. Mapping does not infer missing fields.",
+        )
     with st.expander("Universal record schema", expanded=True):
         st.write("Define fields for repeated items using field_name: alias one, alias two. Leave blank to use built-in fields.")
         schema_text = st.text_area("Custom fields and label aliases", value="", height=100, placeholder="closing_date: deadline, apply by\\nsector: sector, industry\\nannual_value: GDP, gross domestic product")
@@ -162,6 +180,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
         try:
             selectors = json.loads(selectors_raw or "{}")
             record_schema = parse_record_schema(schema_text)
+            json_field_mapping = parse_json_field_mapping(json_field_mapping_raw)
             if not isinstance(selectors, dict) or len(selectors) > 20 or not all(isinstance(k, str) and isinstance(v, str) and len(k) <= 60 and len(v) <= 250 for k, v in selectors.items()):
                 raise ValueError("CSS selectors must be a JSON object with at most 20 short field names and selectors.")
             if "HF_TOKEN" in st.secrets and st.secrets["HF_TOKEN"]:
@@ -193,6 +212,7 @@ if st.button("Start collection", type="primary", use_container_width=True):
             st.session_state["planner_status"] = planner_status
             st.session_state["plan"] = plan.model_dump()
             st.session_state["record_schema"] = record_schema
+            st.session_state["json_field_mapping"] = json_field_mapping
             st.session_state["min_repeated_records"] = int(min_records)
             st.session_state["max_repeated_records"] = int(max_records)
         except Exception as exc:
@@ -203,7 +223,32 @@ if records:
     st.divider()
     st.markdown('<p class="ws-section-kicker">02 / Evidence and outputs</p>', unsafe_allow_html=True)
     st.subheader("Collection results")
-    observations = [item for record in records for item in record.get("statistical_observations", [])]
+    json_records = [record for record in records if record.get("document_type") == "json"]
+    json_normalizations = [
+        (record, normalize_json_payload(
+            record.get("_json_raw_text") or record.get("json_data"),
+            record.get("source_url", ""),
+            field_mapping=st.session_state.get("json_field_mapping", {}),
+            retrieval_metadata=record.get("provenance", {}),
+        ))
+        for record in json_records
+    ]
+    observations = collect_statistical_observations(records, json_normalizations)
+
+    def api_endpoint_key(source_url: str) -> str:
+        parts = urlsplit(source_url)
+        query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key.lower() != "page"]
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+    api_page_coverage = {}
+    for source_record, normalized_result in json_normalizations:
+        endpoint_key = api_endpoint_key(source_record.get("source_url", ""))
+        page = normalized_result.get("pagination", {}).get("page") or 1
+        pages = normalized_result.get("pagination", {}).get("pages")
+        coverage = api_page_coverage.setdefault(endpoint_key, {"collected": set(), "pages": pages})
+        coverage["collected"].add(page)
+        if pages is not None:
+            coverage["pages"] = max(int(coverage["pages"] or 0), int(pages))
     html_page_records = [record for record in records if record.get("document_type") == "html"]
     schema_for_run = st.session_state.get("record_schema", {})
     generic_records = []
@@ -316,6 +361,7 @@ if records:
                 max_records=remaining,
             )
         generic_records.extend(extracted)
+    generic_records_limit_reached = len(generic_records) >= 2000
     generic_records = generic_records[:2000]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     image_records = [record for record in records if record.get("document_type") == "image"]
@@ -337,6 +383,51 @@ if records:
     c4.metric("RSS / Atom feeds", len(feed_records))
     c5.metric("JSON API responses", len(json_records))
     c6.metric("Candidate observations", len(observations))
+    partial_sources = [
+        item for item in records
+        if item.get("completeness_status") == "partial"
+        or item.get("is_truncated") is True
+        or item.get("extraction_warnings")
+    ]
+    partial_source_urls = {item.get("source_url") for item in partial_sources}
+    normalization_warning_count = 0
+    for source_record, normalized_result in json_normalizations:
+        normalization_warning_count += len(normalized_result.get("extraction_warnings", []))
+        if (
+            normalized_result.get("completeness_status") in {"partial", "failed"}
+            and source_record.get("source_url") not in partial_source_urls
+        ):
+            partial_sources.append({
+                **source_record,
+                "completeness_status": normalized_result.get("completeness_status"),
+                "is_truncated": normalized_result.get("is_truncated", False),
+                "extraction_warnings": normalized_result.get("extraction_warnings", []),
+            })
+            partial_source_urls.add(source_record.get("source_url"))
+    extraction_warning_count = (
+        sum(len(item.get("extraction_warnings", [])) for item in records)
+        + normalization_warning_count
+    )
+    status_col1, status_col2 = st.columns(2)
+    status_col1.metric("Partial / warning sources", len(partial_sources))
+    status_col2.metric("Extraction warnings", extraction_warning_count)
+    if partial_sources:
+        st.warning(
+            f"{len(partial_sources)} source(s) returned partial results or extraction warnings. "
+            "Review the source-specific completeness details before relying on coverage."
+        )
+        with st.expander("Review extraction completeness and warnings"):
+            for source_index, source_record in enumerate(partial_sources, start=1):
+                st.markdown(
+                    f"**{source_index}. {source_record.get('title') or source_record.get('document_type', 'Source')}**"
+                )
+                st.caption(
+                    f"{source_record.get('source_url', '')} · "
+                    f"Status: {source_record.get('completeness_status', 'warning')} · "
+                    f"Truncated: {'Yes' if source_record.get('is_truncated') else 'Not reported'}"
+                )
+                for warning in source_record.get("extraction_warnings", []):
+                    st.write(f"- {warning}")
     if ocr_table_candidates:
         st.caption(f"Scanned-PDF OCR table candidates requiring review: {len(ocr_table_candidates)}")
     f1, f2, f3, f4, f5, f6 = st.columns(6)
@@ -351,11 +442,26 @@ if records:
     q1.metric("Validated", statuses.get("validated", 0))
     q2.metric("Needs review", statuses.get("needs_review", 0))
     q3.metric("Incomplete", statuses.get("incomplete", 0))
-    st.caption("Candidate observations are not automatically research-ready. Check each observation's source evidence and quality status.")
+    missing_observation_values = sum(item.get("source_value", item.get("value")) is None for item in observations)
+    duplicate_observations = sum(
+        any("Duplicate country-indicator-year" in warning for warning in item.get("quality_warnings", []))
+        for item in observations
+    )
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total extracted records", count_unique_extracted_records(generic_records, observations))
+    m2.metric("Universal records", len(generic_records))
+    m3.metric("Missing observation values", missing_observation_values)
+    m4.metric("Duplicate observations", duplicate_observations)
+    st.caption("Total extracted records counts unique source-row IDs across Universal Records and Statistical Observations; document/page counts are shown separately above. Candidate observations are not automatically research-ready.")
     c5, c6 = st.columns(2)
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
     st.caption(st.session_state.get("planner_status", ""))
+    if generic_records_limit_reached:
+        st.warning(
+            "The 2,000-item Universal Records processing limit was reached. "
+            "Additional candidate records may have been omitted; inspect the source documents and original exports."
+        )
     logs = st.session_state.get("logs", [])
     if any("Access Restricted" in entry or "HTTP 403" in entry for entry in logs):
         st.warning("One or more resources refused access. WebScout records the restriction and does not bypass authentication, anti-bot controls or other access protections.")
@@ -365,11 +471,11 @@ if records:
         st.warning("A source rate-limited this run. WebScout stopped requesting that resource; respect the site's rate limits.")
     tabs = st.tabs(["Collected pages & documents", "Universal records", "Statistical observations", "PDF documents", "Spreadsheets & Office", "CSV datasets", "XML documents", "RSS / Atom feeds", "JSON APIs", "Crawler logs", "Images & OCR"])
     with tabs[0]:
-        df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html"], errors="ignore")
+        df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html", "_json_raw_text"], errors="ignore")
         st.dataframe(df, use_container_width=True, hide_index=True)
         a, b = st.columns(2)
         a.download_button("Download all records (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
-        b.download_button("Download all records (JSON)", json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
+        b.download_button("Download all records (JSON)", json_dumps_preserving_numbers(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
         st.caption("Separate from statistical observations. Supports repeated HTML cards/lists, HTML tables, JSON-LD arrays, PDF text-layer tables, CSV/Excel/Office tables, repeated JSON/XML structures, and explicitly labelled narrative fields in PDF, Word and PowerPoint text. Narrative candidates require human review; unstated values are never inferred.")
@@ -378,7 +484,7 @@ if records:
             st.metric("Repeated items extracted", len(generic_df))
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
             st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
-            st.download_button("Download universal records (JSON)", json.dumps(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
+            st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
             st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
 
@@ -434,7 +540,7 @@ if records:
             )
             b.download_button(
                 "Download reviewed observations (JSON)",
-                json.dumps(reviewed_records, ensure_ascii=False, indent=2).encode("utf-8"),
+                json_dumps_preserving_numbers(reviewed_records, ensure_ascii=False, indent=2).encode("utf-8"),
                 "webscout_reviewed_observations.json",
                 "application/json",
                 use_container_width=True,
@@ -465,7 +571,7 @@ if records:
             )
             st.download_button(
                 "Download evidence summary (JSON)",
-                json.dumps(brief, ensure_ascii=False, indent=2).encode("utf-8"),
+                json_dumps_preserving_numbers(brief, ensure_ascii=False, indent=2).encode("utf-8"),
                 "webscout_evidence_summary.json",
                 "application/json",
             )
@@ -502,7 +608,7 @@ if records:
                                 st.warning(candidate_warning)
                         st.download_button(
                             "Download OCR table candidates (JSON)",
-                            json.dumps(candidates, ensure_ascii=False, indent=2).encode("utf-8"),
+                            json_dumps_preserving_numbers(candidates, ensure_ascii=False, indent=2).encode("utf-8"),
                             f"pdf_{index}_ocr_table_candidates.json",
                             "application/json",
                             use_container_width=True,
@@ -584,13 +690,97 @@ if records:
     with tabs[8]:
         if json_records:
             api_summary = [
-                {"Source URL": record.get("source_url", ""), "Title": record.get("title", ""), "Items": record.get("item_count", 0)}
-                for record in json_records
+                {
+                    "Source URL": source.get("source_url", ""),
+                    "Title": source.get("title", ""),
+                    "Raw items": normalized.get("raw_record_count", source.get("item_count", 0)),
+                    "Normalization": normalized.get("normalization_method", ""),
+                    "Normalized records": len(normalized.get("normalized_records", [])),
+                    "Statistical observations": len(normalized.get("statistical_observations", [])),
+                    "Missing values": normalized.get("missing_value_count", 0),
+                    "Pages collected": (
+                        f"{len(api_page_coverage[api_endpoint_key(source.get('source_url', ''))]['collected'])}/"
+                        f"{api_page_coverage[api_endpoint_key(source.get('source_url', ''))]['pages']}"
+                        if api_page_coverage[api_endpoint_key(source.get('source_url', ''))].get("pages") is not None
+                        else "Not reported"
+                    ),
+                }
+                for source, normalized in json_normalizations
             ]
             st.dataframe(pd.DataFrame(api_summary), use_container_width=True, hide_index=True)
-            for index, record in enumerate(json_records, start=1):
-                with st.expander(f"JSON response {index}: {record.get('title') or record.get('source_url')}"):
+            for index, (record, normalized) in enumerate(json_normalizations, start=1):
+                with st.expander(f"JSON API {index}: {record.get('title') or record.get('source_url')}", expanded=index == 1):
+                    st.markdown("**Normalization status**")
+                    st.write(f"{normalized.get('normalization_status')} · Method: {normalized.get('normalization_method')}")
+                    metadata = normalized.get("metadata") or {}
+                    if metadata:
+                        st.markdown("**Detected API metadata**")
+                        st.json(metadata)
+                    pagination = normalized.get("pagination") or {}
+                    if pagination:
+                        st.markdown("**Pagination**")
+                        st.json(pagination)
+                        endpoint_coverage = api_page_coverage.get(api_endpoint_key(record.get("source_url", "")), {})
+                        expected_pages = endpoint_coverage.get("pages")
+                        collected_pages = endpoint_coverage.get("collected", set())
+                        if expected_pages is not None and len(collected_pages) >= int(expected_pages):
+                            st.success(f"All {expected_pages} API page(s) reported by the source were collected.")
+                        elif pagination.get("has_more") is True:
+                            st.warning(
+                                f"Pagination remains incomplete: collected {len(collected_pages)} of "
+                                f"{expected_pages or 'an unknown number of'} pages. "
+                                "Check crawler logs and increase Maximum pages if the collection limit was reached."
+                            )
+                        elif pagination.get("has_more") is False:
+                            st.success("No additional API pages are reported by this response.")
+                    for warning in normalized.get("warnings", []):
+                        st.warning(warning)
+                    st.markdown("**Original JSON response**")
                     st.json(record.get("json_data"))
+                    normalized_rows = normalized.get("normalized_records", [])
+                    st.markdown(f"**Normalized records ({len(normalized_rows)})**")
+                    if normalized_rows:
+                        normalized_frame = pd.json_normalize(normalized_rows, sep=".")
+                        st.dataframe(normalized_frame, use_container_width=True, hide_index=True)
+                        a, b = st.columns(2)
+                        a.download_button(
+                            "Download normalized records (CSV)",
+                            normalized_frame.to_csv(index=False).encode("utf-8-sig"),
+                            f"webscout_json_records_{index}.csv",
+                            "text/csv",
+                            key=f"json_normalized_csv_{index}",
+                        )
+                        b.download_button(
+                            "Download normalized records (JSON)",
+                            json_dumps_preserving_numbers(normalized_rows, ensure_ascii=False, indent=2).encode("utf-8"),
+                            f"webscout_json_records_{index}.json",
+                            "application/json",
+                            key=f"json_normalized_json_{index}",
+                        )
+                    else:
+                        st.info("No repeated object collection was normalized. The original JSON remains available above.")
+                    observation_rows = normalized.get("statistical_observations", [])
+                    st.markdown(f"**Statistical observations ({len(observation_rows)})**")
+                    if observation_rows:
+                        observation_frame = pd.DataFrame(observation_rows)
+                        st.dataframe(observation_frame.drop(columns=["source_evidence"], errors="ignore"), use_container_width=True, hide_index=True)
+                        a, b = st.columns(2)
+                        a.download_button(
+                            "Download observations (CSV)",
+                            observations_to_csv(observation_rows).encode("utf-8-sig"),
+                            f"webscout_json_observations_{index}.csv",
+                            "text/csv",
+                            key=f"json_observations_csv_{index}",
+                        )
+                        b.download_button(
+                            "Download observations (JSON)",
+                            observations_to_json(observation_rows).encode("utf-8"),
+                            f"webscout_json_observations_{index}.json",
+                            "application/json",
+                            key=f"json_observations_json_{index}",
+                        )
+                    st.caption(f"Source evidence is retained per normalized record. Missing source values: {normalized.get('missing_value_count', 0)}.")
+                    st.caption("In CSV exports, \\N denotes a null value; an empty field preserves a blank source value.")
         else:
             st.info("No public JSON/API responses were collected. You can provide a documented public JSON endpoint as a starting URL.")
     with tabs[9]:
@@ -625,7 +815,7 @@ if records:
                     st.text(record.get("text", "") or "No OCR text was extracted. Enable image OCR and select installed languages to recognize text.")
                     st.download_button(
                         "Download image extraction JSON",
-                        json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"),
+                        json_dumps_preserving_numbers(record, ensure_ascii=False, indent=2).encode("utf-8"),
                         f"webscout_image_{index}.json",
                         "application/json",
                         key=f"image_ocr_download_{index}",

@@ -295,12 +295,20 @@ def extract_pdf_document(
 
     page_text: list[dict[str, Any]] = []
     pdf_tables: list[dict[str, Any]] = []
+    extraction_warnings: list[str] = []
+    page_limit = max(0, int(max_pages))
+    page_text_truncated = False
+    table_truncated = False
+    table_extraction_failed = False
     with pdfplumber.open(BytesIO(content)) as pdf:
         metadata = pdf.metadata or {}
         total_page_count = len(pdf.pages)
-        pages = pdf.pages[:max_pages]
+        pages = pdf.pages[:page_limit]
         for page_number, page in enumerate(pages, start=1):
             text = page.extract_text() or ""
+            if len(text) > 12000:
+                page_text_truncated = True
+                extraction_warnings.append(f"Text on PDF page {page_number} was truncated at 12,000 characters.")
             if text.strip():
                 page_text.append({
                     "page": page_number,
@@ -315,8 +323,15 @@ def extract_pdf_document(
                 })
             try:
                 tables = page.extract_tables() or []
-            except Exception:
+            except Exception as exc:
+                table_extraction_failed = True
+                extraction_warnings.append(
+                    f"Table extraction failed on PDF page {page_number}: {type(exc).__name__}."
+                )
                 tables = []
+            if len(tables) > 20:
+                table_truncated = True
+                extraction_warnings.append(f"Only the first 20 tables on PDF page {page_number} were retained.")
             for table_index, table in enumerate(tables[:20]):
                 rows = [[str(cell or "").strip() for cell in (row or [])] for row in table]
                 if any(any(cell for cell in row) for row in rows):
@@ -349,10 +364,33 @@ def extract_pdf_document(
             )
         )
 
+    if len(pdf_tables) > 200:
+        table_truncated = True
+        extraction_warnings.append("PDF table output was capped at 200 tables.")
+    if len(observations) > 5000:
+        extraction_warnings.append("Statistical observation output was capped at 5,000 records.")
     combined_text = "\n\n".join(
         f"[Page {item['page']} · {item['extraction_method']}]\n{item['text']}"
         for item in page_text if item["text"].strip()
     )
+    text_truncated = len(combined_text) > 120000
+    if text_truncated:
+        extraction_warnings.append("Combined PDF text output was capped at 120,000 characters.")
+    if total_page_count > len(pages):
+        extraction_warnings.append(
+            f"Only {len(pages)} of {total_page_count} PDF pages were processed (page limit: {page_limit})."
+        )
+    if ocr_warnings:
+        extraction_warnings.extend(ocr_warnings)
+    is_truncated = bool(
+        total_page_count > len(pages)
+        or page_text_truncated
+        or table_truncated
+        or text_truncated
+        or len(observations) > 5000
+        or (ocr_scanned and len(ocr_attempted_pages) < sum(not item["text"].strip() for item in page_text))
+    )
+    completeness_status = "partial" if is_truncated or table_extraction_failed or extraction_warnings else "complete"
     return {
         "source_url": source_url,
         "document_type": "pdf",
@@ -360,6 +398,10 @@ def extract_pdf_document(
         "description": "",
         "headings": [],
         "text": combined_text[:120000],
+        "extraction_status": "completed_with_warnings" if extraction_warnings else "completed",
+        "completeness_status": completeness_status,
+        "is_truncated": is_truncated,
+        "extraction_warnings": extraction_warnings,
         "page_count": total_page_count,
         "pages_processed": len(pages),
         "pdf_tables": pdf_tables[:200],
