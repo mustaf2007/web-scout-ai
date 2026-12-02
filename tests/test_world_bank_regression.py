@@ -6,6 +6,7 @@ from pathlib import Path
 
 from webscout.json_normalizer import (
     collect_statistical_observations,
+    count_unique_extracted_records,
     normalize_json_payload,
     observations_to_csv,
     observations_to_json,
@@ -223,3 +224,16 @@ def test_generic_mapped_api_duplicate_observations_are_flagged():
         "Duplicate country-indicator-year" in warning
         for warning in result["statistical_observations"][1]["quality_warnings"]
     )
+
+
+
+def test_total_extracted_record_count_deduplicates_universal_and_observation_views():
+    universal = [{"record_id": "row-1"}, {"record_id": "row-2"}]
+    observations = [
+        {"record_id": "row-1"},
+        {"record_id": "row-2"},
+        {"record_id": "row-3"},
+        {"year": 1990},
+    ]
+
+    assert count_unique_extracted_records(universal, observations) == 5
