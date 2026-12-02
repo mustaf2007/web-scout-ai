@@ -201,6 +201,7 @@ def _world_bank_observations(
     output: list[dict[str, Any]] = []
     warnings: list[str] = []
     seen: Counter[tuple[str, str, str]] = Counter()
+    seen_evidence: Counter[str] = Counter()
     if len(rows) > max_records:
         warnings.append(f"Observation limit reached: normalized first {max_records} of {len(rows)} source rows")
     for index, item in enumerate(rows[:max_records]):
@@ -231,9 +232,15 @@ def _world_bank_observations(
             row_warnings.append("Source value is not numeric; original value retained")
         if seen[key] > 1:
             row_warnings.append("Duplicate country-indicator-year key retained for manual review")
-        record_id = hashlib.sha256(
-            f"{source_url}|{index}|{evidence_hash}".encode("utf-8")
+        base_record_id = hashlib.sha256(
+            f"{source_url}|||{evidence_hash}".encode("utf-8")
         ).hexdigest()[:20]
+        occurrence = seen_evidence[evidence_hash]
+        seen_evidence[evidence_hash] += 1
+        record_id = (
+            base_record_id if occurrence == 0
+            else hashlib.sha256(f"{base_record_id}|duplicate|{occurrence}".encode("utf-8")).hexdigest()[:20]
+        )
         country_id = country.get("id")
         country_iso3_code = item.get("countryiso3code")
         source_organization = metadata.get("source_organization")
@@ -395,6 +402,7 @@ def normalize_json_payload(
     else:
         examined = 0
         generic_observations: list[dict[str, Any]] = []
+        seen_generic_evidence: Counter[str] = Counter()
         for path, items in _walk_collections(payload):
             for item in items:
                 examined += 1
@@ -418,9 +426,15 @@ def normalize_json_payload(
                     if source_path in flat:
                         mapped[output_field] = flat[source_path]
                 evidence, digest = _evidence(item)
-                record_id = hashlib.sha256(
-                    f"{source_url}|{path}|{examined}|{digest}".encode("utf-8")
+                base_record_id = hashlib.sha256(
+                    f"{source_url}|{str(flat.get('url', ''))}|{str(flat.get('title', ''))}|{digest}".encode("utf-8")
                 ).hexdigest()[:20]
+                occurrence = seen_generic_evidence[digest]
+                seen_generic_evidence[digest] += 1
+                record_id = (
+                    base_record_id if occurrence == 0
+                    else hashlib.sha256(f"{base_record_id}|duplicate|{occurrence}".encode("utf-8")).hexdigest()[:20]
+                )
                 normalized.append({
                     "record_type": "raw_json_record", "collection_path": path,
                     "source_url": source_url, "fields": flat, "mapped_fields": mapped,
@@ -458,7 +472,7 @@ def normalize_json_payload(
                         "value": numeric_value,
                         "original_numeric_value": numeric_value,
                         "source_value": source_value,
-                        "value_display": format(numeric_value, "f") if isinstance(numeric_value, Decimal) else (str(numeric_value) if numeric_value is not None else None),
+                        "value_display": str(numeric_value) if isinstance(numeric_value, Decimal) else (str(numeric_value) if numeric_value is not None else None),
                         "unit": mapped.get("unit"),
                         "observation_status": mapped.get("observation_status"),
                         "decimal": mapped.get("decimal"),
