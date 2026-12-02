@@ -272,6 +272,7 @@ def extract_single_page_opportunity(
         **extracted,
         "record_id": digest[:20],
         "record_type": "opportunity",
+        "classification": opportunity_type,
         "opportunity_type": opportunity_type,
         "classification_evidence": type_evidence,
         "field_evidence": field_evidence,
