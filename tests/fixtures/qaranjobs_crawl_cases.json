@@ -8,6 +8,14 @@
     "expected_classification": "relevant"
   },
   {
+    "source_url": "https://qaranjobs.com/2018/04/07/project-officer-maiduguri-nigeria/",
+    "document_type": "html",
+    "title": "Project Officer, Maiduguri, NIGERIA",
+    "text": "Project Officer, Maiduguri, NIGERIA",
+    "expected_scope": "outside_window",
+    "expected_classification": "relevant"
+  },
+  {
     "source_url": "https://qaranjobs.com/2020/10/09/scholarships-for-somali-students-scholarships-for-international-students-2020-2021/",
     "document_type": "html",
     "title": "Scholarships for Somali Students | Scholarships for International Students - 2020 - 2021",
@@ -30,5 +38,13 @@
     "text": "Homepage with job search navigation and site description",
     "expected_scope": "unknown_date",
     "expected_classification": "uncertain"
+  },
+  {
+    "source_url": "https://qaranjobs.com/2020/11/11/call-for-applications-for-4th-intake-november-2020-academic-programmes-in-somalia-un-university-for-peace-launches-ma-and-phd-programs/",
+    "document_type": "html",
+    "title": "Call for Applications for 4th Intake, November 2020 Academic Programmes in Somalia (UN University for Peace Launches MA and PhD Programs)",
+    "text": "Announcement about academic programmes and MA and PhD study opportunities",
+    "expected_scope": "in_window",
+    "expected_classification": "excluded"
   }
 ]
