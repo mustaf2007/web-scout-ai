@@ -19,6 +19,8 @@ WB_URL = (
 
 
 def _world_bank_fixture():
+    # The fixture wrapper supplies only the requested per_page value; page counts
+    # were not included in the original TSV and therefore remain null.
     fixture_path = Path(__file__).parent / "fixtures" / "somalia_gdp_world_bank.json"
     return fixture_path.read_text(encoding="utf-8")
 
