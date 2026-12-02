@@ -271,6 +271,7 @@ if records:
     html_page_records = [record for record in records if record.get("document_type") == "html"]
     schema_for_run = st.session_state.get("record_schema", {})
     generic_records = []
+    single_page_source_urls = set()
     for page in html_page_records:
         html_source = page.get("_rendered_html") or page.get("_source_html") or ""
         generic_records.extend(extract_html_records(
@@ -284,11 +285,27 @@ if records:
         # repeated cards. Extract it independently of the repeated-item threshold.
         single_page_record = extract_single_page_opportunity(page, schema=schema_for_run)
         if single_page_record:
+            # Keep one canonical page-level candidate and avoid a second,
+            # fragmentary narrative candidate from the same HTML page.
+            page_url = single_page_record["source_url"]
+            single_page_source_urls.add(page_url)
+            generic_records = [
+                existing for existing in generic_records
+                if not (
+                    existing.get("source_url") == page_url
+                    and str(existing.get("job_title") or existing.get("title") or "").casefold()
+                    == str(single_page_record.get("job_title") or "").casefold()
+                )
+            ]
             generic_records.append(single_page_record)
     # Deterministic narrative extraction: only explicit labelled values are promoted.
     narrative_documents = [
         record for record in records
         if record.get("document_type") in {"html", "pdf", "docx", "pptx", "txt", "markdown"}
+        and not (
+            record.get("document_type") == "html"
+            and record.get("source_url") in single_page_source_urls
+        )
     ]
     for document in narrative_documents:
         if len(generic_records) >= 2000:
