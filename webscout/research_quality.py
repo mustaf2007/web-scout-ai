@@ -172,6 +172,7 @@ def build_coverage_report(
         "record_count": len(rows),
         "records_by_publication_year": {year: counts.get(year, 0) for year in year_keys}
             if year_keys else dict(sorted(counts.items())),
+        "observed_publication_year_counts": dict(sorted(counts.items())),
         "records_with_unknown_publication_date": unknown_dates,
         "classification_counts": dict(sorted(Counter(
             str(row.get("classification_status") or "not_classified") for row in rows
