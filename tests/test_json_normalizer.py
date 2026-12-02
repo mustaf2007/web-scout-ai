@@ -286,3 +286,71 @@ def test_generic_json_field_mapping_does_not_promote_incomplete_context():
     )
     assert result["statistical_observations"] == []
     assert len(result["normalized_records"]) == 1
+
+
+
+def test_observation_exports_round_trip_unicode_null_empty_decimal_and_provenance():
+    from decimal import Decimal
+    from webscout.json_normalizer import observations_to_csv
+
+    observations = [
+        {
+            "country": "Soomaaliya — الصومال",
+            "value": Decimal("1234567890.123456789"),
+            "unit": "",
+            "source_value": None,
+            "source_url": "https://example.org/data?a=1&b=2",
+            "evidence": {"title": "Warbixin, تقرير", "note": "line one\\nline two"},
+            "evidence_hash": "abc123",
+            "record_id": "record-1",
+            "extraction_method": "fixture",
+            "verified": True,
+        },
+        {
+            "country": "Kenya",
+            "value": Decimal("0.000000001"),
+            "unit": "%",
+            "source_value": "0.000000001",
+            "source_url": "https://example.org/kenya",
+            "evidence": {"title": "GDP"},
+            "evidence_hash": "def456",
+            "record_id": "record-2",
+            "extraction_method": "fixture",
+            "verified": False,
+            "additional_field": "preserve-me",
+        },
+    ]
+
+    json_rows = json.loads(observations_to_json(observations), parse_float=Decimal)
+    csv_rows = list(csv.DictReader(io.StringIO(observations_to_csv(observations))))
+
+    assert len(json_rows) == len(csv_rows) == 2
+    assert json_rows[0]["country"] == csv_rows[0]["country"] == "Soomaaliya — الصومال"
+    assert json_rows[0]["value"] == Decimal("1234567890.123456789")
+    assert csv_rows[0]["value"] == "1234567890.123456789"
+    assert json_rows[1]["value"] == Decimal("0.000000001")
+    assert csv_rows[1]["value"] == "1E-9" or csv_rows[1]["value"] == "0.000000001"
+    assert csv_rows[0]["unit"] == ""  # Empty string remains distinct from null.
+    assert csv_rows[0]["source_value"] == r"\\N"
+    assert csv_rows[0]["source_url"] == observations[0]["source_url"]
+    assert json.loads(csv_rows[0]["evidence"]) == observations[0]["evidence"]
+    assert csv_rows[0]["evidence_hash"] == "abc123"
+    assert csv_rows[0]["record_id"] == "record-1"
+    assert csv_rows[0]["extraction_method"] == "fixture"
+    assert csv_rows[0]["verified"] == "true"
+    assert csv_rows[1]["verified"] == "false"
+    assert csv_rows[1]["additional_field"] == "preserve-me"
+
+
+def test_observation_export_handles_csv_delimiters_quotes_and_multiline_text():
+    from webscout.json_normalizer import observations_to_csv
+
+    observations = [{
+        "country": 'Congo, "Republic"',
+        "evidence": {"excerpt": "first line\\nsecond, line"},
+        "record_id": "r-1",
+    }]
+    exported = list(csv.DictReader(io.StringIO(observations_to_csv(observations))))
+    assert len(exported) == 1
+    assert exported[0]["country"] == 'Congo, "Republic"'
+    assert json.loads(exported[0]["evidence"])["excerpt"] == "first line\\nsecond, line"
