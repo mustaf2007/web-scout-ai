@@ -4,6 +4,7 @@ from webscout.research_quality import (
     classify_research_record,
     deduplicate_research_records,
     extract_requested_year_window,
+    infer_metadata_publication_date,
     infer_publication_date,
     prioritize_urls_by_date,
 )
@@ -56,8 +57,9 @@ def test_coverage_report_includes_zero_years_and_unknown_dates_without_claiming_
         {"source_url": "https://example.org/no-date", "classification_status": "uncertain"},
     ]
     report = build_coverage_report(rows, years=range(2020, 2023))
-    assert report["records_by_publication_year"] == {"2020": 1, "2021": 0, "2022": 0}
-    assert report["records_with_unknown_publication_date"] == 1
+    assert report["records_by_publication_year"] == {"2020": 0, "2021": 0, "2022": 0}
+    assert report["url_date_evidence_by_year"] == {"2020": 1, "2021": 0, "2022": 0}
+    assert report["records_with_unknown_publication_date"] == 2
     assert "do not measure undiscovered URLs" in report["scope_note"]
 
 
@@ -133,9 +135,13 @@ def test_qaranjobs_fixture_is_a_domain_case_not_a_universal_rule():
         actual = by_url[expected["source_url"]]
         assert actual["classification_status"] == expected["expected_classification"]
     assert result["coverage"]["records_by_publication_year"] == {
+        "2020": 0, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
+    }
+    assert result["coverage"]["url_date_evidence_by_year"] == {
         "2020": 2, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
     }
-    assert result["coverage"]["records_with_unknown_publication_date"] == 1
+    assert result["coverage"]["records_with_unknown_publication_date"] == 4
+    assert result["coverage"]["records_with_unknown_url_date_evidence"] == 1
 
 
 def test_duplicate_audit_points_to_original_input_index_after_prior_duplicates():
@@ -187,3 +193,10 @@ def test_coverage_preserves_observed_years_outside_requested_window():
     )
     assert report["records_by_publication_year"] == {"2020": 1, "2021": 0, "2022": 0}
     assert report["observed_publication_year_counts"] == {"2018": 1, "2020": 1}
+
+
+
+def test_ambiguous_generic_date_is_not_misreported_as_publication_date():
+    assert infer_metadata_publication_date({"date": "2024-03-07"}) is None
+    assert infer_metadata_publication_date({"deadline": "2024-03-07"}) is None
+    assert infer_metadata_publication_date({"published_date": "2024-03-07"}) == "2024-03-07"
