@@ -248,3 +248,17 @@ def prioritize_urls_by_date(
     ranked.sort(key=lambda item: (item[0], item[1]))
     return [item[2] for item in ranked], diagnostics
 
+def extract_requested_year_window(goal: str) -> tuple[str, str] | None:
+    """Extract one explicit year range from a research goal, without guessing."""
+    match = re.search(
+        r"\\b(20\\d{2})\\s*(?:-|–|—|to|through|until)\\s*(20\\d{2})\\b",
+        str(goal),
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    first, last = int(match.group(1)), int(match.group(2))
+    if last < first:
+        first, last = last, first
+    return f"{first:04d}-01-01", f"{last:04d}-12-31"
+
