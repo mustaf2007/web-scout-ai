@@ -381,8 +381,8 @@ if records:
         generic_records.extend(extracted)
     generic_records_limit_reached = len(generic_records) >= 2000
     generic_records = generic_records[:2000]
-    include_terms = [term.strip() for term in include_terms_raw.replace("\\n", ",").split(",") if term.strip()]
-    exclude_terms = [term.strip() for term in exclude_terms_raw.replace("\\n", ",").split(",") if term.strip()]
+    include_terms = [term.strip() for term in include_terms_raw.replace("\n", ",").split(",") if term.strip()]
+    exclude_terms = [term.strip() for term in exclude_terms_raw.replace("\n", ",").split(",") if term.strip()]
     requested_year_window = extract_requested_year_window(goal or "")
     requested_years = (
         range(int(requested_year_window[0][:4]), int(requested_year_window[1][:4]) + 1)
