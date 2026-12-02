@@ -277,7 +277,9 @@ def _world_bank_observations(
             "evidence_hash": evidence_hash,
             "quality_status": "incomplete" if year is None or raw_value is None or not indicator_code or not country_code else "needs_review",
             "quality_warnings": row_warnings + (
-                ["Unit field is not supplied by the source record"] if "unit" not in item or item.get("unit") is None else []
+                ["Unit field is not supplied by the source record"] if "unit" not in item or item.get("unit") is None
+                else ["Unit field is blank in the source record; verify the measurement unit"] if item.get("unit") == ""
+                else []
             ),
             "extraction_method": "world_bank_api",
             "pagination": _pagination(metadata, source_url),
@@ -364,17 +366,21 @@ def normalize_json_payload(
             {
                 "record_type": "statistical_observation",
                 "source_url": row["source_url"],
+                "record_id": row["record_id"],
+                "extraction_method": row["extraction_method"],
                 "evidence_hash": row["evidence_hash"],
                 "evidence": row["evidence"],
                 "fields": {
-                    "country": row["country"], "country_id": row["country_id"],
-                    "country_iso3_code": row["country_iso3_code"], "country_code": row["country_code"],
-                    "indicator": row["indicator"], "indicator_code": row["indicator_code"],
+                    "country": row["country"], "country_name": row["country_name"],
+                    "country_id": row["country_id"], "country_iso3_code": row["country_iso3_code"],
+                    "country_code": row["country_code"],
+                    "indicator": row["indicator"], "indicator_name": row["indicator_name"],
+                    "indicator_code": row["indicator_code"],
                     "year": row["year"], "value": row["value"],
                     "original_numeric_value": row["original_numeric_value"],
-                    "value_display": row["value_display"], "unit": row["unit"],
-                    "observation_status": row["observation_status"], "decimal": row["decimal"],
-                    "source_provider": row["source_provider"],
+                    "source_value": row["source_value"], "value_display": row["value_display"],
+                    "unit": row["unit"], "observation_status": row["observation_status"],
+                    "decimal": row["decimal"], "source_provider": row["source_provider"],
                     "source_organization": row["source_organization"],
                     "source_database_id": row["source_database_id"],
                     "source_last_updated": row["source_last_updated"],
