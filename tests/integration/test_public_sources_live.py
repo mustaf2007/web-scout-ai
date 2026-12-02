@@ -50,6 +50,13 @@ PUBLIC_SOURCES = [
         id="json-pinned-project-fixture",
     ),
     pytest.param(
+        "https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m",
+        "json",
+        "application/json",
+        "json_data",
+        id="json-open-meteo-public-api",
+    ),
+    pytest.param(
         "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
         "pdf",
         "application/pdf",
@@ -113,6 +120,9 @@ def test_public_source_is_collected_and_has_completeness_metadata(
         assert "schema" in record["text"].lower()
     elif expected_type == "json":
         assert record["json_data"] is not None
+        if "api.open-meteo.com" in url:
+            assert "current" in record["json_data"]
+            assert "temperature_2m" in record["json_data"]["current"]
     elif expected_type == "pdf":
         assert record["page_count"] >= 1
     else:
