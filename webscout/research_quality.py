@@ -145,9 +145,9 @@ def deduplicate_research_records(
         kept_index = len(kept)
         kept.append(row)
         if url:
-            seen_urls[url] = kept_index
+            seen_urls[url] = index
         if all(identity):
-            seen_identity[identity] = kept_index
+            seen_identity[identity] = index
     return kept, duplicates
 
 
