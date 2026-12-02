@@ -83,7 +83,7 @@ BA degree in accounting with zero years related work experience.""",
     )
     row = extract_single_page_opportunity(page)
     assert row is not None
-    assert row["job_title"].startswith("Finance Assistant")
+    assert row["job_title"] == "Finance Assistant-Re Advertisement"
     assert row["employer"] == "IRC"
     assert row["publication_date"] == "2021-04-08"
     assert row["application_deadline"] == "2021-04-16"
@@ -129,3 +129,25 @@ def test_does_not_promote_generic_homepage_or_invent_missing_dates():
         "narrative_segments": [],
     }
     assert extract_single_page_opportunity(homepage) is None
+
+
+def test_missing_application_deadline_remains_blank():
+    page = _page(
+        "Project Officer – Garowe, Somalia",
+        """Posted on May 2, 2024
+        Organization: Example Development Institute
+        Location: Garowe, Somalia
+        Job Description
+        Support programme implementation and partner coordination in the field.""",
+        [
+            ("Project Officer", "Posted on May 2, 2024"),
+            ("Example Development Institute", "Organization: Example Development Institute"),
+            ("Project Officer", "Location: Garowe, Somalia"),
+            ("Project Officer", "Job Description"),
+            ("Project Officer", "Support programme implementation and partner coordination in the field."),
+        ],
+    )
+    row = extract_single_page_opportunity(page)
+    assert row is not None
+    assert row["publication_date"] == "2024-05-02"
+    assert "application_deadline" not in row
