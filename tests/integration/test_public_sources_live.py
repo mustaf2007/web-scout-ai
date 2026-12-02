@@ -22,7 +22,7 @@ APP_COMMIT = "8a67fe9ea351d7b66177d2d254869e4bee41b585"
 
 PUBLIC_SOURCES = [
     pytest.param(
-        "https://www.w3.org/TR/PNG/",
+        "https://example.com/",
         "html",
         "text/html",
         "text",
@@ -108,7 +108,7 @@ def test_public_source_is_collected_and_has_completeness_metadata(
         assert record["tables"] and len(record["tables"][0]) > 1
         assert "sepal" in " ".join(str(cell) for row in record["tables"][0][:2] for cell in row).lower()
     elif expected_type == "html":
-        assert "png" in record["text"].lower()
+        assert "example domain" in record["text"].lower()
     elif expected_type == "xml":
         assert "schema" in record["text"].lower()
     elif expected_type == "json":
