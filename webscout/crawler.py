@@ -46,6 +46,29 @@ def _next_world_bank_page(record: dict) -> str | None:
     return validate_public_url(candidate)
 
 
+def _next_generic_api_url(record: dict) -> str | None:
+    """Follow only an explicit same-origin next URL exposed by a generic JSON API."""
+    if record.get("document_type") != "json":
+        return None
+    source_url = str(record.get("source_url") or "")
+    normalized = normalize_json_payload(record.get("json_data"), source_url)
+    if normalized.get("normalization_method") != "generic_json":
+        return None
+    next_value = (normalized.get("pagination") or {}).get("next")
+    if not isinstance(next_value, str) or not next_value.strip():
+        return None
+    candidate = validate_public_url(urljoin(source_url, next_value.strip()))
+    source_parts = urlsplit(source_url)
+    next_parts = urlsplit(candidate)
+    if (
+        next_parts.scheme != source_parts.scheme
+        or next_parts.hostname != source_parts.hostname
+        or next_parts.port != source_parts.port
+    ):
+        raise UnsafeURLError("Generic API pagination next URL must remain on the same origin.")
+    return candidate
+
+
 class CrawlError(RuntimeError):
     pass
 
@@ -450,14 +473,21 @@ class Crawler:
                         except UnsafeURLError as exc:
                             next_api_page = None
                             self.logs.append(f"Blocked unsafe API pagination URL for {url}: {exc}")
+                        pagination_label = "World Bank API" if next_api_page else "Generic JSON API"
+                        if not next_api_page:
+                            try:
+                                next_api_page = _next_generic_api_url(record)
+                            except UnsafeURLError as exc:
+                                next_api_page = None
+                                self.logs.append(f"Blocked unsafe generic API pagination URL for {url}: {exc}")
                         if next_api_page:
                             if next_api_page not in visited and all(next_api_page != queued for queued, _ in queue):
                                 if len(visited) + len(queue) < self.config.max_pages:
                                     queue.append((next_api_page, depth))
-                                    self.logs.append(f"World Bank API pagination: queued page {urlsplit(next_api_page).query} from {url}")
+                                    self.logs.append(f"{pagination_label} pagination: queued explicit next URL {next_api_page}")
                                 else:
                                     self.logs.append(
-                                        f"World Bank API pagination is available for {url}, but the collection page limit "
+                                        f"{pagination_label} pagination is available for {url}, but the collection page limit "
                                         f"({self.config.max_pages}) has been reached. Increase Maximum pages to collect it."
                                     )
 
