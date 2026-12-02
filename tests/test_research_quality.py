@@ -6,6 +6,7 @@ from webscout.research_quality import (
     extract_requested_year_window,
     infer_metadata_publication_date,
     infer_publication_date,
+    infer_url_date_evidence,
     prioritize_urls_by_date,
 )
 
@@ -123,7 +124,7 @@ def test_qaranjobs_fixture_is_a_domain_case_not_a_universal_rule():
     fixture_path = Path(__file__).parent / "fixtures" / "qaranjobs_crawl_cases.json"
     records = json.loads(fixture_path.read_text(encoding="utf-8"))
     include = ["officer", "coordinator", "vacancy", "recruitment"]
-    exclude = ["scholarships", "career advice", "how to", "training", "tenders"]
+    exclude = ["scholarships", "career advice", "how to", "training", "tenders", "academic programmes"]
     result = analyze_research_records(
         records,
         include_terms=include,
@@ -134,11 +135,16 @@ def test_qaranjobs_fixture_is_a_domain_case_not_a_universal_rule():
     for expected in records:
         actual = by_url[expected["source_url"]]
         assert actual["classification_status"] == expected["expected_classification"]
+        date_evidence = infer_url_date_evidence(actual)
+        actual_scope = "unknown_date" if date_evidence is None else (
+            "in_window" if "2020" <= date_evidence[:4] <= "2025" else "outside_window"
+        )
+        assert actual_scope == expected["expected_scope"]
     assert result["coverage"]["records_by_publication_year"] == {
         "2020": 0, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
     }
     assert result["coverage"]["url_date_evidence_by_year"] == {
-        "2020": 2, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
+        "2020": 3, "2021": 0, "2022": 0, "2023": 0, "2024": 0, "2025": 0
     }
     assert result["coverage"]["records_with_unknown_publication_date"] == 4
     assert result["coverage"]["records_with_unknown_url_date_evidence"] == 1
