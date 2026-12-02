@@ -544,10 +544,11 @@ if records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))
             coverage = research_analysis["coverage"]
-            coverage_col1, coverage_col2, coverage_col3 = st.columns(3)
-            coverage_col1.metric("Records with known dates", coverage["record_count"] - coverage["records_with_unknown_publication_date"])
+            coverage_col1, coverage_col2, coverage_col3, coverage_col4 = st.columns(4)
+            coverage_col1.metric("Records with publication metadata", coverage["record_count"] - coverage["records_with_unknown_publication_date"])
             coverage_col2.metric("Unknown publication dates", coverage["records_with_unknown_publication_date"])
-            coverage_col3.metric("Duplicate candidates", len(research_analysis["duplicate_candidates"]))
+            coverage_col3.metric("URL date-path evidence", sum(coverage["url_date_evidence_by_year"].values()))
+            coverage_col4.metric("Duplicate candidates", len(research_analysis["duplicate_candidates"]))
             st.caption(coverage["scope_note"])
             if coverage["records_by_publication_year"] or coverage["url_date_evidence_by_year"]:
                 coverage_years = set(coverage["records_by_publication_year"])
