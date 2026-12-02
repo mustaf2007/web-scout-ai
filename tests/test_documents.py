@@ -343,3 +343,73 @@ def test_multipage_tiff_ocr_obeys_frame_limit(monkeypatch):
     assert result["image_ocr_pages"] == [1]
     assert len(calls) == 1
     assert any("Only the first 1 of 3 image frames" in warning for warning in result["image_ocr_warnings"])
+
+
+
+def test_pdf_reports_partial_completeness_when_page_limit_excludes_pages(monkeypatch):
+    import pdfplumber
+
+    class Page:
+        def __init__(self, label):
+            self.label = label
+
+        def extract_text(self):
+            return f"Content from {self.label}"
+
+        def extract_tables(self):
+            return []
+
+    class MultiPagePdf:
+        metadata = {}
+        pages = [Page("page one"), Page("page two"), Page("page three")]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _: MultiPagePdf())
+    result = extract_pdf_document(
+        b"%PDF-multipage",
+        "https://example.org/report.pdf",
+        max_pages=2,
+    )
+
+    assert result["page_count"] == 3
+    assert result["pages_processed"] == 2
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("Only 2 of 3 PDF pages" in warning for warning in result["extraction_warnings"])
+
+
+def test_pdf_reports_per_page_text_truncation(monkeypatch):
+    import pdfplumber
+
+    class LongTextPage:
+        def extract_text(self):
+            return "A" * 12050
+
+        def extract_tables(self):
+            return []
+
+    class OnePagePdf:
+        metadata = {}
+        pages = [LongTextPage()]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(pdfplumber, "open", lambda _: OnePagePdf())
+    result = extract_pdf_document(
+        b"%PDF-long-text",
+        "https://example.org/long.pdf",
+    )
+
+    assert len(result["pdf_page_extraction"][0]["text"]) == 12000
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("page 1 was truncated" in warning for warning in result["extraction_warnings"])
