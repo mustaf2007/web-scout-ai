@@ -361,6 +361,7 @@ if records:
                 max_records=remaining,
             )
         generic_records.extend(extracted)
+    generic_records_limit_reached = len(generic_records) >= 2000
     generic_records = generic_records[:2000]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     image_records = [record for record in records if record.get("document_type") == "image"]
@@ -456,6 +457,11 @@ if records:
     c5.metric("Extraction mode", "AI-assisted planning" if "Hugging Face" in st.session_state.get("planner_status", "") else "Deterministic")
     c6.metric("Source traceability", "Enabled")
     st.caption(st.session_state.get("planner_status", ""))
+    if generic_records_limit_reached:
+        st.warning(
+            "The 2,000-item Universal Records processing limit was reached. "
+            "Additional candidate records may have been omitted; inspect the source documents and original exports."
+        )
     logs = st.session_state.get("logs", [])
     if any("Access Restricted" in entry or "HTTP 403" in entry for entry in logs):
         st.warning("One or more resources refused access. WebScout records the restriction and does not bypass authentication, anti-bot controls or other access protections.")
