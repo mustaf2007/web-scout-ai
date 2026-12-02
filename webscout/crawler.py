@@ -16,6 +16,8 @@ from .planner import prioritize_discovered_urls, score_record_relevance
 from .models import CrawlConfig, ExtractionPlan
 from .safety import validate_public_url, UnsafeURLError
 from .json_normalizer import normalize_json_payload
+from .quality import validate_extraction_record
+from .research_quality import extract_requested_year_window, prioritize_urls_by_date
 
 USER_AGENT = "WebScoutAI/0.1 (+https://github.com/)"
 
@@ -71,6 +73,17 @@ def _next_generic_api_url(record: dict) -> str | None:
     ):
         raise UnsafeURLError("Generic API pagination next URL must remain on the same origin.")
     return validate_public_url(urljoin(source_url, raw_next))
+
+
+def _prioritize_sitemap_candidates(urls: list[str], plan: ExtractionPlan, mode: str) -> list[str]:
+    """Apply an explicit research-year window before ordinary goal-term ranking."""
+    window = extract_requested_year_window(plan.goal)
+    if window:
+        urls, _diagnostics = prioritize_urls_by_date(
+            urls, start_date=window[0], end_date=window[1]
+        )
+    return prioritize_discovered_urls(urls, plan.goal_terms, mode)
+
 
 
 class CrawlError(RuntimeError):
@@ -362,7 +375,7 @@ class Crawler:
                             origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
                             if host not in discovered_hosts:
                                 discovered_hosts.add(host)
-                                for sitemap_url in prioritize_discovered_urls(self._sitemap_page_urls(origin, host_allowlist), plan.goal_terms, self.config.discovery_mode):
+                                for sitemap_url in _prioritize_sitemap_candidates(self._sitemap_page_urls(origin, host_allowlist), plan, self.config.discovery_mode):
                                     if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
                                         queue.append((sitemap_url, depth + 1))
                         self._sleep(self.config.delay_seconds)
@@ -468,6 +481,9 @@ class Crawler:
                         record["browser_blocked_request_count"] = browser_metadata["blocked_request_count"]
                         record["browser_response_bytes"] = browser_metadata["response_bytes"]
                     record["collected_at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    record = validate_extraction_record(record)
+                    if record.get("quality_status") == "needs_review":
+                        self.logs.append(f"Quality review required for {url}: {len(record.get('extraction_warnings', []))} warning(s).")
                     records.append(record)
                     self.logs.append(f"Collected {url} ({record.get('document_type', 'html')})")
 
@@ -500,7 +516,7 @@ class Crawler:
                     is_html = record.get("document_type") == "html"
                     if depth < self.config.max_depth and host not in discovered_hosts and is_html and self.config.discovery_mode != "seed_only":
                         discovered_hosts.add(host)
-                        for sitemap_url in prioritize_discovered_urls(self._sitemap_page_urls(origin, host_allowlist), plan.goal_terms, self.config.discovery_mode):
+                        for sitemap_url in _prioritize_sitemap_candidates(self._sitemap_page_urls(origin, host_allowlist), plan, self.config.discovery_mode):
                             if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
                                 queue.append((sitemap_url, depth + 1))
                     if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and is_html and self.config.discovery_mode != "seed_only":

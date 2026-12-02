@@ -10,6 +10,9 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
+from webscout.exports import records_to_csv
+from webscout.quality import summarize_collection_quality
+from webscout.research_quality import analyze_research_records, build_coverage_report, extract_requested_year_window
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -165,6 +168,21 @@ with st.container(border=True):
         schema_text = st.text_area("Custom fields and label aliases", value="", height=100, placeholder="closing_date: deadline, apply by\\nsector: sector, industry\\nannual_value: GDP, gross domestic product")
         min_records = st.number_input("Minimum repeated items", min_value=2, max_value=10, value=2)
         max_records = st.number_input("Maximum extracted items per page", min_value=1, max_value=500, value=200)
+
+    with st.expander("Research classification and duplicate review"):
+        st.caption("Optional, configurable rules. Matching is transparent and non-matching records remain uncertain. Duplicate candidates are flagged for review, never silently deleted.")
+        include_terms_raw = st.text_area(
+            "Inclusion terms (comma or new line separated)",
+            value="",
+            height=70,
+            placeholder="vacancy, job, position, recruitment",
+        )
+        exclude_terms_raw = st.text_area(
+            "Exclusion terms (comma or new line separated)",
+            value="",
+            height=70,
+            placeholder="scholarship, tender, procurement, training, news",
+        )
 
 
 
@@ -363,6 +381,20 @@ if records:
         generic_records.extend(extracted)
     generic_records_limit_reached = len(generic_records) >= 2000
     generic_records = generic_records[:2000]
+    include_terms = [term.strip() for term in include_terms_raw.replace("\n", ",").split(",") if term.strip()]
+    exclude_terms = [term.strip() for term in exclude_terms_raw.replace("\n", ",").split(",") if term.strip()]
+    requested_year_window = extract_requested_year_window(goal or "")
+    requested_years = (
+        range(int(requested_year_window[0][:4]), int(requested_year_window[1][:4]) + 1)
+        if requested_year_window else ()
+    )
+    research_analysis = analyze_research_records(
+        generic_records,
+        include_terms=include_terms,
+        exclude_terms=exclude_terms,
+        years=requested_years,
+    )
+    generic_records = research_analysis["records"]
     pdf_records = [record for record in records if record.get("document_type") == "pdf"]
     image_records = [record for record in records if record.get("document_type") == "image"]
     ocr_table_candidates = [
@@ -411,6 +443,35 @@ if records:
     status_col1, status_col2 = st.columns(2)
     status_col1.metric("Partial / warning sources", len(partial_sources))
     status_col2.metric("Extraction warnings", extraction_warning_count)
+    quality_summary = summarize_collection_quality(records)
+    quality_col1, quality_col2, quality_col3 = st.columns(3)
+    quality_col1.metric("Automated quality passed", quality_summary["quality_status_counts"].get("passed", 0))
+    quality_col2.metric("Needs review", quality_summary["quality_status_counts"].get("needs_review", 0))
+    quality_col3.metric("Missing source URLs", quality_summary["records_missing_source_url"])
+    st.caption("Automated quality checks are screening signals, not human approval or proof of factual correctness.")
+    source_coverage = build_coverage_report(records, years=requested_years)
+    st.markdown("#### Source-page date coverage")
+    st.caption("These counts describe pages and documents actually collected, not every URL discovered in a sitemap or the source's complete archive.")
+    source_years = set(source_coverage["observed_publication_year_counts"])
+    source_years.update(source_coverage["records_by_publication_year"])
+    source_years.update(source_coverage["observed_url_date_evidence_year_counts"])
+    if source_years:
+        st.dataframe(
+            pd.DataFrame([
+                {
+                    "Year": year,
+                    "Publication metadata records": source_coverage["observed_publication_year_counts"].get(year, 0),
+                    "URL date-path evidence (unverified)": source_coverage["observed_url_date_evidence_year_counts"].get(year, 0),
+                }
+                for year in sorted(source_years)
+            ]),
+            use_container_width=True,
+            hide_index=True,
+        )
+    source_cov_col1, source_cov_col2, source_cov_col3 = st.columns(3)
+    source_cov_col1.metric("Collected source pages / documents", source_coverage["record_count"])
+    source_cov_col2.metric("Unknown publication dates", source_coverage["records_with_unknown_publication_date"])
+    source_cov_col3.metric("No full date in URL path", source_coverage["records_with_unknown_url_date_evidence"])
     if partial_sources:
         st.warning(
             f"{len(partial_sources)} source(s) returned partial results or extraction warnings. "
@@ -474,7 +535,7 @@ if records:
         df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html", "_json_raw_text"], errors="ignore")
         st.dataframe(df, use_container_width=True, hide_index=True)
         a, b = st.columns(2)
-        a.download_button("Download all records (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
+        a.download_button("Download all records (CSV)", records_to_csv([{key: value for key, value in row.items() if key not in {"_source_html", "_rendered_html", "_json_raw_text"}} for row in records]).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
         b.download_button("Download all records (JSON)", json_dumps_preserving_numbers(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
@@ -482,8 +543,41 @@ if records:
         if generic_records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))
+            coverage = research_analysis["coverage"]
+            coverage_col1, coverage_col2, coverage_col3, coverage_col4 = st.columns(4)
+            coverage_col1.metric("Records with publication metadata", coverage["record_count"] - coverage["records_with_unknown_publication_date"])
+            coverage_col2.metric("Unknown publication dates", coverage["records_with_unknown_publication_date"])
+            coverage_col3.metric("URL date-path evidence", sum(coverage["url_date_evidence_by_year"].values()))
+            coverage_col4.metric("Duplicate candidates", len(research_analysis["duplicate_candidates"]))
+            st.caption(coverage["scope_note"])
+            if coverage["records_by_publication_year"] or coverage["url_date_evidence_by_year"]:
+                coverage_years = set(coverage["records_by_publication_year"])
+                coverage_years.update(coverage["url_date_evidence_by_year"])
+                st.dataframe(
+                    pd.DataFrame([
+                        {
+                            "Year": year,
+                            "Publication metadata records": coverage["records_by_publication_year"].get(year, 0),
+                            "URL date-path evidence (unverified)": coverage["url_date_evidence_by_year"].get(year, 0),
+                        }
+                        for year in sorted(coverage_years)
+                    ]),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            classification_counts = coverage["classification_counts"]
+            if research_analysis["classification_configured"]:
+                st.caption("Classification results: " + " · ".join(
+                    f"{status}: {count}" for status, count in classification_counts.items()
+                ))
+            else:
+                st.caption("Classification not configured. Records are retained without relevance labels.")
+            if research_analysis["duplicate_candidates"]:
+                with st.expander("Review duplicate candidates"):
+                    st.dataframe(pd.DataFrame(research_analysis["duplicate_candidates"]), use_container_width=True, hide_index=True)
+                    st.caption("Duplicate candidates remain in the dataset and exports until a reviewer decides whether they represent the same item.")
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
-            st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
+            st.download_button("Download universal records (CSV)", records_to_csv(generic_records).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
             st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
             st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")

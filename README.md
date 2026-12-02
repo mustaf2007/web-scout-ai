@@ -115,6 +115,12 @@ Set the app entry point to `streamlit_app.py`. Streamlit Community Cloud install
 - Response bodies are read incrementally and stopped when the configured byte limit is exceeded; robots.txt uses a separate 256 KB cap. This bounds response-body buffering in the HTTP crawler.
 
 
+### Universal quality gates
+
+Every collected source record passes a shared quality gate after extraction. The gate checks source provenance, reconciles truncation and completeness metadata, normalizes warning values, and flags known content-protection/access-denial text for review. Each source record receives a separate `quality_status` (`passed` or `needs_review`) and machine-readable `quality_checks`; this status is not human approval and does not establish factual correctness or full source coverage. See [Universal Quality Gates](docs/universal-quality-gates.md).
+
+The shared `webscout.research_quality` helpers also provide transparent date-aware URL prioritisation, configurable relevant/excluded/uncertain classification, auditable deduplication and year-based collection coverage summaries. They are designed for cross-domain research and source types; domain-specific rules are configuration, not hard-coded assumptions. Regression fixtures cover multiple formats and APIs, with QaranJobs as one example rather than the sole test case.
+
 ### Extraction completeness and truncation reporting
 
 Format-specific results expose a common completeness contract where the parser can identify its configured limits:

@@ -579,3 +579,21 @@ def test_streamed_decoded_response_removes_wire_encoding_headers():
     assert "content-encoding" not in response.headers
     assert response.headers.get("content-length") == str(len(response.content))
     assert streamed.closed is True
+
+def test_crawler_sitemap_priority_respects_explicit_research_year_window():
+    from webscout.crawler import _prioritize_sitemap_candidates
+
+    urls = [
+        "https://example.org/2018/05/old/",
+        "https://example.org/archive/undated/",
+        "https://example.org/2023/02/relevant/",
+        "https://example.org/2020/11/relevant/",
+    ]
+    plan = ExtractionPlan(
+        goal="Historical vacancy advertisements in Somalia, 2020-2025",
+        fields=["title", "text"],
+        goal_terms=["vacancy"],
+    )
+    ordered = _prioritize_sitemap_candidates(urls, plan, "broad")
+    assert ordered == [urls[2], urls[3], urls[1], urls[0]]
+
