@@ -168,3 +168,33 @@ def test_markdown_extension_routes_without_mime_and_parses_table_rows():
     )
     assert result["document_type"] == "markdown"
     assert any("Somalia | 3.1%" in item["text"] for item in result["narrative_segments"])
+
+
+
+def test_csv_reports_partial_completeness_when_row_limit_is_reached():
+    content = ("header\n" + "".join(f"row-{index}\n" for index in range(10001))).encode()
+    result = _extract(content, "text/csv", "https://example.org/large.csv")
+
+    assert result["row_count"] == 10000
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("10,000 rows" in warning for warning in result["extraction_warnings"])
+
+
+def test_markdown_reports_partial_completeness_when_block_is_truncated():
+    content = ("# Report\n\n" + "A" * 4500).encode()
+    result = _extract(content, "text/markdown", "https://example.org/long.md")
+
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("4,000 characters" in warning for warning in result["extraction_warnings"])
+
+
+def test_xml_reports_partial_completeness_when_combined_text_is_truncated():
+    content = ("<report><section>" + ("A" * 120100) + "</section></report>").encode()
+    result = _extract(content, "application/xml", "https://example.org/long.xml")
+
+    assert len(result["text"]) == 120000
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("120,000 characters" in warning for warning in result["extraction_warnings"])
