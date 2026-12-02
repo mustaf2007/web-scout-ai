@@ -251,7 +251,7 @@ def prioritize_urls_by_date(
 def extract_requested_year_window(goal: str) -> tuple[str, str] | None:
     """Extract one explicit year range from a research goal, without guessing."""
     match = re.search(
-        r"\\b(20\\d{2})\\s*(?:-|–|—|to|through|until)\\s*(20\\d{2})\\b",
+        r"\b(20\d{2})\s*(?:-|–|—|to|through|until)\s*(20\d{2})\b",
         str(goal),
         flags=re.IGNORECASE,
     )
