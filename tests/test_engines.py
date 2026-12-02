@@ -198,3 +198,73 @@ def test_xml_reports_partial_completeness_when_combined_text_is_truncated():
     assert result["completeness_status"] == "partial"
     assert result["is_truncated"] is True
     assert any("120,000 characters" in warning for warning in result["extraction_warnings"])
+
+
+
+def test_xlsx_reports_partial_completeness_when_sheet_limit_is_reached(monkeypatch):
+    import openpyxl
+
+    class Sheet:
+        def __init__(self, title):
+            self.title = title
+
+        def iter_rows(self, values_only=True):
+            return iter([("Indicator", "Value")])
+
+    class FakeWorkbook:
+        worksheets = [Sheet(f"Sheet {index}") for index in range(31)]
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(openpyxl, "load_workbook", lambda *args, **kwargs: FakeWorkbook())
+    result = _extract(
+        b"fake-xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "https://example.org/many-sheets.xlsx",
+    )
+
+    assert result["sheet_count"] == 30
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("30 sheets" in warning for warning in result["extraction_warnings"])
+
+
+def test_docx_reports_partial_completeness_when_paragraph_limit_is_reached(monkeypatch):
+    import docx
+    from types import SimpleNamespace
+
+    class FakeDocument:
+        paragraphs = [SimpleNamespace(text=f"Paragraph {index}") for index in range(10001)]
+        tables = []
+
+    monkeypatch.setattr(docx, "Document", lambda _: FakeDocument())
+    result = _extract(
+        b"fake-docx",
+        "",
+        "https://example.org/long.docx",
+    )
+
+    assert len(result["paragraphs"]) == 10000
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("10,000 paragraphs" in warning for warning in result["extraction_warnings"])
+
+
+def test_pptx_reports_partial_completeness_when_slide_limit_is_reached(monkeypatch):
+    import pptx
+
+    class FakePresentation:
+        slides = [type("Slide", (), {"shapes": []})() for _ in range(501)]
+
+    monkeypatch.setattr(pptx, "Presentation", lambda _: FakePresentation())
+    result = _extract(
+        b"fake-pptx",
+        "",
+        "https://example.org/long.pptx",
+    )
+
+    assert result["slide_count"] == 500
+    assert result["completeness_status"] == "partial"
+    assert result["is_truncated"] is True
+    assert any("500 slides" in warning for warning in result["extraction_warnings"])
