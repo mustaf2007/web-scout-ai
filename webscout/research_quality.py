@@ -185,7 +185,7 @@ def build_coverage_report(
 def _url_date_period(url: str) -> tuple[date, date, str] | None:
     """Read explicit YYYY, YYYY/MM or YYYY/MM/DD date evidence from a URL path."""
     path = urlsplit(url).path
-    match = re.search(r"/(20\\d{2})(?:/(0?[1-9]|1[0-2]))?(?:/(0?[1-9]|[12]\\d|3[01]))?(?:/|$)", path)
+    match = re.search(r"/(20\d{2})(?:/(0?[1-9]|1[0-2]))?(?:/(0?[1-9]|[12]\d|3[01]))?(?:/|$)", path)
     if not match:
         return None
     year = int(match.group(1))
