@@ -40,3 +40,50 @@ Delimited exports preserve source text. They do not silently rewrite values for
 spreadsheet formula safety; users should treat untrusted exported content as data
 and review it before executing formulas in spreadsheet software.
 
+## Cross-source research quality helpers
+
+The companion `webscout.research_quality` module provides deterministic, reusable
+helpers for different research domains and source types:
+
+- **Date-aware URL prioritisation:** recognizes year, year/month and full-date URL
+  path patterns. It ranks URLs overlapping the requested date window first,
+  retains unknown-date URLs for later review, and places explicit out-of-window
+  URLs last. URL path dates are treated as period evidence, not verified
+  publication dates.
+- **Research-record classification:** applies caller-supplied inclusion and
+  exclusion terms and returns `relevant`, `excluded` or `uncertain`, together
+  with the matched terms and reason. No-match records remain uncertain rather
+  than being silently discarded.
+- **Deduplication:** uses canonical source URLs first, then a complete
+  title/employer/publication-date identity. Ambiguous records are retained and
+  duplicates are returned in an audit list.
+- **Coverage reporting:** reports collected records by requested publication
+  year, classification and quality status, while explicitly distinguishing
+  observed records from undiscovered source coverage.
+
+These are reusable building blocks, not automatic claims that every workflow
+already invokes every helper. Integrations must preserve each helper's evidence
+and review status. Domain-specific rules (for example, vacancy versus
+scholarship classification) should be supplied as configuration rather than
+hard-coded as universal assumptions.
+
+## Regression strategy across source types
+
+Regression coverage must not depend on one website. Keep representative
+fixtures and tests for:
+
+- HTML pages with complete content, shell-only content, protected content and
+  truncated bodies;
+- sitemap year/month/day paths, unknown dates and out-of-window candidates;
+- RSS/Atom feeds, including capped and malformed feeds;
+- JSON APIs, pagination metadata and schema variations;
+- PDFs and OCR outputs, including multiline text and uncertain extraction;
+- CSV/TSV/XLSX and document exports, including embedded delimiters, quotes,
+  Unicode and newlines;
+- repeated records with URL duplicates, complete identity duplicates and
+  insufficient identity evidence.
+
+QaranJobs is one domain-specific historical-vacancy regression case. It must
+sit alongside other source and format fixtures, including the World Bank API
+regression, rather than becoming a dependency of the general quality framework.
+
