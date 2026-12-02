@@ -25,21 +25,21 @@ PUBLIC_SOURCES = [
         "https://www.w3.org/TR/PNG/",
         "html",
         "text/html",
-        "PNG",
+        "text",
         id="html-w3c-specification",
     ),
     pytest.param(
         "https://www.w3.org/2001/XMLSchema.xsd",
         "xml",
         "application/xml",
-        "schema",
+        "text",
         id="xml-w3c-schema",
     ),
     pytest.param(
         f"https://raw.githubusercontent.com/plotly/datasets/{DATASET_COMMIT}/iris.csv",
         "csv",
         None,
-        "sepal",
+        "tables",
         id="csv-pinned-github-dataset",
     ),
     pytest.param(
@@ -106,6 +106,11 @@ def test_public_source_is_collected_and_has_completeness_metadata(
     assert expected_field in record
     if expected_type == "csv":
         assert record["tables"] and len(record["tables"][0]) > 1
+        assert "sepal" in " ".join(str(cell) for row in record["tables"][0][:2] for cell in row).lower()
+    elif expected_type == "html":
+        assert "png" in record["text"].lower()
+    elif expected_type == "xml":
+        assert "schema" in record["text"].lower()
     elif expected_type == "json":
         assert record["json_data"] is not None
     elif expected_type == "pdf":
