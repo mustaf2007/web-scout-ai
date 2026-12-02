@@ -10,6 +10,7 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
+from webscout.exports import records_to_csv
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
@@ -474,7 +475,7 @@ if records:
         df = pd.DataFrame(records).drop(columns=["_source_html", "_rendered_html", "_json_raw_text"], errors="ignore")
         st.dataframe(df, use_container_width=True, hide_index=True)
         a, b = st.columns(2)
-        a.download_button("Download all records (CSV)", df.to_csv(index=False).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
+        a.download_button("Download all records (CSV)", records_to_csv([{key: value for key, value in row.items() if key not in {"_source_html", "_rendered_html", "_json_raw_text"}} for row in records]).encode("utf-8-sig"), "webscout_results.csv", "text/csv", use_container_width=True)
         b.download_button("Download all records (JSON)", json_dumps_preserving_numbers(records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_results.json", "application/json", use_container_width=True)
     with tabs[1]:
         st.markdown("#### Generic repeated records")
@@ -483,7 +484,7 @@ if records:
             generic_df = pd.DataFrame(generic_records)
             st.metric("Repeated items extracted", len(generic_df))
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
-            st.download_button("Download universal records (CSV)", generic_df.to_csv(index=False).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
+            st.download_button("Download universal records (CSV)", records_to_csv(generic_records).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
             st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
             st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
