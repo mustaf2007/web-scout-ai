@@ -341,6 +341,8 @@ def normalize_json_payload(
                 "source_url": source_url, "raw_record_count": 0, "normalized_records": [],
                 "statistical_observations": [], "metadata": {}, "pagination": {},
                 "missing_value_count": 0, "warnings": [f"Invalid JSON: {exc}"],
+                "completeness_status": "failed", "is_truncated": False,
+                "extraction_warnings": [f"Invalid JSON: {exc}"],
             }
     try:
         raw_json = json_dumps_preserving_numbers(payload, ensure_ascii=False)
@@ -350,6 +352,8 @@ def normalize_json_payload(
             "source_url": source_url, "raw_record_count": 0, "normalized_records": [],
             "statistical_observations": [], "metadata": {}, "pagination": {},
             "missing_value_count": 0, "warnings": [f"JSON serialization failed: {exc}"],
+            "completeness_status": "failed", "is_truncated": False,
+            "extraction_warnings": [f"JSON serialization failed: {exc}"],
         }
     if len(raw_json.encode("utf-8")) > max_bytes:
         return {
@@ -357,6 +361,8 @@ def normalize_json_payload(
             "source_url": source_url, "raw_record_count": 0, "normalized_records": [],
             "statistical_observations": [], "metadata": {}, "pagination": {},
             "missing_value_count": 0, "warnings": [f"JSON payload exceeds normalization limit ({max_bytes} bytes)"],
+            "completeness_status": "partial", "is_truncated": True,
+            "extraction_warnings": [f"JSON payload exceeds normalization limit ({max_bytes} bytes)"],
         }
 
     wb = _world_bank_parts(payload, source_url)
@@ -517,6 +523,12 @@ def normalize_json_payload(
         "pagination": pagination,
         "missing_value_count": missing_count,
         "warnings": warnings,
+        "completeness_status": (
+            "partial" if any("record limit reached" in warning.lower() for warning in warnings)
+            else "complete"
+        ),
+        "is_truncated": any("record limit reached" in warning.lower() for warning in warnings),
+        "extraction_warnings": warnings,
     }
 
 
