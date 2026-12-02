@@ -112,3 +112,15 @@ Domain-specific terms must be selected for the research question. The
 QaranJobs fixture demonstrates one historical-vacancy use case and includes
 out-of-window, scholarship, career-advice and undated homepage examples.
 
+
+
+### Date evidence semantics
+
+Coverage keeps publication metadata separate from date-shaped URL paths.
+Only explicitly publication-labelled fields (for example, `publication_date`
+or `published_date`) count as publication-date metadata. Ambiguous fields such
+as `date` or `deadline` are not silently treated as publication dates.
+Year/month/day path segments are shown separately as **unverified URL date
+evidence**. This is useful for archive prioritisation and triage, but does not
+prove when the content was published. The UI displays both measures and
+unknown-date counts.
