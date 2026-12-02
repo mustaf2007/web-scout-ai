@@ -180,6 +180,8 @@ def test_collection_summary_includes_json_observations_once():
 
     assert len(observations) == 66
     assert len({row["record_id"] for row in observations}) == 66
+    universal_records = [{"record_id": row["record_id"]} for row in _source_export_rows()]
+    assert count_unique_extracted_records(universal_records, observations) == 66
 
 
 
