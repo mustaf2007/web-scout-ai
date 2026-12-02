@@ -251,12 +251,13 @@ def extract_single_page_opportunity(
     if consultancy_evidence and not employment_evidence:
         opportunity_type = "consultancy"
         type_evidence = consultancy_evidence
-    elif employment_evidence:
+    elif employment_evidence and not consultancy_evidence:
         opportunity_type = "employment"
         type_evidence = employment_evidence
     else:
+        # Conflicting or absent type signals are retained for human review.
         opportunity_type = "uncertain"
-        type_evidence = []
+        type_evidence = consultancy_evidence + employment_evidence
 
     warnings = page.get("extraction_warnings") or page.get("warnings") or []
     if isinstance(warnings, str):
