@@ -191,8 +191,9 @@ def test_coverage_preserves_observed_years_outside_requested_window():
         ],
         years=range(2020, 2023),
     )
-    assert report["records_by_publication_year"] == {"2020": 1, "2021": 0, "2022": 0}
-    assert report["observed_publication_year_counts"] == {"2018": 1, "2020": 1}
+    assert report["records_by_publication_year"] == {"2020": 0, "2021": 0, "2022": 0}
+    assert report["observed_publication_year_counts"] == {}
+    assert report["observed_url_date_evidence_year_counts"] == {"2018": 1, "2020": 1}
 
 
 
