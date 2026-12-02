@@ -257,3 +257,27 @@ The standard-suite skips are opt-in network integration tests. In the World Bank
 The current safety module, HTTP crawler and browser renderer perform application-level URL/DNS/robots checks. They do not pin DNS answers to the actual connection or enforce a network egress boundary. This cannot be closed reliably by URL parsing alone. A deployment checklist was added at docs/deployment-network-security-hardening.md; it specifies the isolation, connection-time destination controls and acceptance tests required before accepting arbitrary untrusted URLs. No firewall, proxy, hosted deployment or infrastructure control was configured or certified by this repository change.
 
 **Current verdict remains PARTIALLY VERIFIED.** Do not describe WebScout as universally reliable, production-certified, or safe for unrestricted untrusted URLs. No merge or deployment was performed.
+---
+
+## Post-merge release verification — 2026-12-02
+
+### Main branch integration
+
+- PR #40 was marked ready and squash-merged into `main` as commit `cbbafd0d4c51c8090e23f06ca0cf566c1884ffb6`.
+- PR #40 contains the complete history of PR #39; comparison showed PR #39's head was an ancestor of the collection-reliability branch. PR #39 was closed as superseded, not separately merged.
+- Issue #35 (streaming HTTP response-size limits) was closed as completed because the implementation and regression tests are included in the merged code.
+- Issue #36 (deployment-level egress isolation for DNS rebinding / SSRF) remains open. Application preflight checks do not replace connection-time network enforcement.
+
+### Main-branch CI
+
+- Main push workflow: **204 passed, 9 skipped** — https://github.com/mustaf2007/web-scout-ai/actions/runs/46874242813
+- The 9 skips are opt-in live network integration tests; the separate live suites passed on the PR head immediately before merge: **6 public-source tests** and **3 World Bank tests**.
+- Compile step and standard test suite passed on the merged main commit.
+
+### Operational release status
+
+Source code is now on `main`. This repository does not contain proof that the hosted Streamlit Community Cloud deployment has completed a new build or that its deployed URL has been smoke-tested after the merge. If the existing Streamlit app is configured to track `main`, it should pick up the merge through its normal deployment process; verify the app's deployment status and perform a manual smoke test before treating the hosted release as confirmed.
+
+Recommended first-run smoke test: open the app, run a small collection against a permitted public HTML page, a public CSV, and the Somalia World Bank GDP API; inspect source status and provenance; compare statistical observation CSV/JSON row counts; then test one supported document upload and confirm the export opens correctly. Keep JavaScript rendering and OCR off until their respective runtimes are confirmed available.
+
+**Release verdict: MAIN BRANCH INTEGRATED; HOSTED DEPLOYMENT NOT YET VERIFIED.** The merged code passed standard CI and bounded live integration suites. It is suitable to begin controlled, human-reviewed use on supported public sources, but it is not certified as error-free, universally compatible, or safe for unrestricted untrusted URLs. Do not close issue #36 until deployment egress controls and acceptance tests are evidenced.
