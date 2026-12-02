@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/universal-json-api-normalization
+      - fix/world-bank-observation-pipeline
   workflow_dispatch:
 
 permissions:
