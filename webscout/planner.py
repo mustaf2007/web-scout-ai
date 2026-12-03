@@ -108,8 +108,30 @@ def score_url_relevance(url: str, terms: list[str]) -> tuple[float, list[str]]:
     return round(100 * len(matched) / len(terms), 1), matched
 
 
+_DISCOVERABLE_DOCUMENT_SUFFIXES = (
+    ".pdf", ".doc", ".docx", ".odt", ".rtf",
+    ".xls", ".xlsx", ".ods", ".csv",
+    ".ppt", ".pptx", ".odp",
+    ".md", ".markdown", ".txt", ".json", ".xml",
+)
+
+
+def _is_supported_document_url(url: str) -> bool:
+    """Recognize direct links to formats WebScout can extract, including opaque filenames."""
+    from urllib.parse import urlsplit
+
+    return urlsplit(url).path.casefold().endswith(_DISCOVERABLE_DOCUMENT_SUFFIXES)
+
+
 def prioritize_discovered_urls(urls: list[str], terms: list[str], mode: str = "relevant") -> list[str]:
-    """Order permitted same-host candidates and optionally discard irrelevant URL slugs."""
+    """Rank matching pages first while retaining direct supported-document links.
+
+    A document's storage URL is often an opaque ID (for example, /storage/123/file.pdf)
+    and contains none of the research keywords visible in its link text. Filtering
+    solely by URL slug silently drops these documents before the extractor can inspect
+    their contents. Keep supported document URLs as a bounded second tier in relevant
+    mode; the crawler's page limit and same-host/robots checks still apply.
+    """
     unique = list(dict.fromkeys(urls))
     if mode == "seed_only":
         return []
@@ -118,4 +140,8 @@ def prioritize_discovered_urls(urls: list[str], terms: list[str], mode: str = "r
     ranked = [(score_url_relevance(url, terms), index, url) for index, url in enumerate(unique)]
     relevant = [item for item in ranked if item[0][0] > 0]
     relevant.sort(key=lambda item: (-item[0][0], item[1]))
-    return [item[2] for item in relevant]
+    document_links = [
+        item for item in ranked
+        if item[0][0] == 0 and _is_supported_document_url(item[2])
+    ]
+    return [item[2] for item in relevant + document_links]
