@@ -148,6 +148,24 @@ class ExtractionResult(BaseModel):
             "completeness_status", "is_truncated", "extraction_warnings",
         }
         metadata = {key: value for key, value in record.items() if key not in reserved}
+        raw_extraction_status = record.get("extraction_status", "completed")
+        extraction_status = (
+            raw_extraction_status
+            if raw_extraction_status in {"completed", "completed_with_warnings", "failed"}
+            else "completed_with_warnings"
+        )
+        raw_completeness = record.get("completeness_status", "unknown")
+        completeness_status = (
+            raw_completeness
+            if raw_completeness in {"complete", "partial", "failed", "unknown"}
+            else "unknown"
+        )
+        raw_warnings = record.get("extraction_warnings", []) or []
+        warnings = [str(item) for item in raw_warnings] if isinstance(raw_warnings, list) else [str(raw_warnings)]
+        if extraction_status != raw_extraction_status:
+            warnings.append(f"Unrecognized legacy extraction status preserved as metadata: {raw_extraction_status!r}")
+        if completeness_status != raw_completeness:
+            warnings.append(f"Unrecognized legacy completeness status preserved as metadata: {raw_completeness!r}")
         return cls(
             source=SourceArtifact(
                 source_url=source_url,
@@ -162,8 +180,8 @@ class ExtractionResult(BaseModel):
             tables=tables,
             links=links,
             metadata=metadata,
-            extraction_status=record.get("extraction_status", "completed"),
-            completeness_status=record.get("completeness_status", "unknown"),
+            extraction_status=extraction_status,
+            completeness_status=completeness_status,
             is_truncated=bool(record.get("is_truncated", False)),
-            warnings=list(record.get("extraction_warnings", []) or []),
+            warnings=warnings,
         )
