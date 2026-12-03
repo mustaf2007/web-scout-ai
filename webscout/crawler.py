@@ -325,6 +325,9 @@ class Crawler:
         visited, records = set(), []
         host_allowlist = {urlsplit(u).hostname for u, _ in queue}
         discovered_hosts: set[str] = set()
+        # Keep part of the configured page budget available for links discovered
+        # inside archive pages (especially direct PDFs and spreadsheets).
+        sitemap_queue_limit = max(1, self.config.max_pages // 2)
         try:
             while queue and len(visited) < self.config.max_pages:
                 url, depth = queue.popleft()
@@ -376,7 +379,11 @@ class Crawler:
                             if host not in discovered_hosts:
                                 discovered_hosts.add(host)
                                 for sitemap_url in _prioritize_sitemap_candidates(self._sitemap_page_urls(origin, host_allowlist), plan, self.config.discovery_mode):
-                                    if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
+                                    if (
+                                        sitemap_url not in visited
+                                        and len(queue) < sitemap_queue_limit
+                                        and len(visited) + len(queue) < self.config.max_pages
+                                    ):
                                         queue.append((sitemap_url, depth + 1))
                         self._sleep(self.config.delay_seconds)
                         continue
@@ -517,7 +524,11 @@ class Crawler:
                     if depth < self.config.max_depth and host not in discovered_hosts and is_html and self.config.discovery_mode != "seed_only":
                         discovered_hosts.add(host)
                         for sitemap_url in _prioritize_sitemap_candidates(self._sitemap_page_urls(origin, host_allowlist), plan, self.config.discovery_mode):
-                            if sitemap_url not in visited and len(visited) + len(queue) < self.config.max_pages:
+                            if (
+                                sitemap_url not in visited
+                                and len(queue) < sitemap_queue_limit
+                                and len(visited) + len(queue) < self.config.max_pages
+                            ):
                                 queue.append((sitemap_url, depth + 1))
                     if depth < self.config.max_depth and len(visited) + len(queue) < self.config.max_pages and is_html and self.config.discovery_mode != "seed_only":
                         html_body = discovered_html
@@ -527,13 +538,27 @@ class Crawler:
                             plan.goal_terms,
                             self.config.discovery_mode,
                         )
-                        for link in candidates:
+                        # In relevant mode, a page's own relevant links must be
+                        # considered before the remaining sitemap backlog. Sitemap
+                        # discovery can queue many archive pages at once; if those
+                        # candidates stay ahead in FIFO order, linked PDFs never get
+                        # processed before the global page limit is reached.
+                        ordered_candidates = (
+                            reversed(candidates)
+                            if self.config.discovery_mode == "relevant"
+                            else iter(candidates)
+                        )
+                        for link in ordered_candidates:
                             try:
                                 safe_link = validate_public_url(link)
                             except UnsafeURLError:
                                 continue
-                            if safe_link not in visited and len(visited) + len(queue) < self.config.max_pages:
-                                queue.append((safe_link, depth + 1))
+                            if safe_link not in visited and all(safe_link != queued for queued, _ in queue):
+                                if len(visited) + len(queue) < self.config.max_pages:
+                                    if self.config.discovery_mode == "relevant":
+                                        queue.appendleft((safe_link, depth + 1))
+                                    else:
+                                        queue.append((safe_link, depth + 1))
                 except Exception as exc:
                     self.logs.append(f"Failed {url}: {type(exc).__name__}: {exc}")
                 self._sleep(self.config.delay_seconds)
