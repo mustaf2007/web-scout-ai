@@ -36,14 +36,20 @@ def validate_public_url(url: str, *, resolve_dns: bool = True) -> str:
         if not ip.is_global:
             raise UnsafeURLError("Private, loopback, link-local and reserved IP addresses are not allowed.")
     elif resolve_dns:
-            try:
-                answers = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
-            except OSError as exc:
-                raise UnsafeURLError(f"Could not resolve hostname: {host}") from exc
-            for answer in answers:
-                address = ipaddress.ip_address(answer[4][0])
-                if not address.is_global:
-                    raise UnsafeURLError("The hostname resolves to a non-public IP address.")
+        try:
+            answers = socket.getaddrinfo(
+                host,
+                port or (443 if parsed.scheme == "https" else 80),
+                type=socket.SOCK_STREAM,
+            )
+        except OSError as exc:
+            raise UnsafeURLError(f"Could not resolve hostname: {host}") from exc
+        if not answers:
+            raise UnsafeURLError(f"Hostname did not resolve to a public IP address: {host}")
+        for answer in answers:
+            address = ipaddress.ip_address(answer[4][0])
+            if not address.is_global:
+                raise UnsafeURLError("The hostname resolves to a non-public IP address.")
 
     # Remove fragments; preserve query because it can be part of a public page URL.
     return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path or "/", parsed.query, ""))
