@@ -10,13 +10,14 @@ from webscout.crawler import Crawler
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
-from webscout.exports import records_to_csv
+from webscout.exports import records_to_csv, records_to_tsv
 from webscout.quality import summarize_collection_quality
 from webscout.research_quality import analyze_research_records, build_coverage_report, extract_requested_year_window
 from webscout.planner import build_plan
 from webscout.research import build_evidence_summary, prepare_review_dataset
 from webscout.ui_theme import THEME_NAMES, build_theme_css
 from webscout.records import extract_html_records, extract_pdf_table_records, extract_office_table_records, extract_json_records, extract_xml_records, extract_narrative_records
+from webscout.opportunities import extract_single_page_opportunity
 from webscout.json_normalizer import (
     collect_statistical_observations,
     count_unique_extracted_records,
@@ -166,7 +167,7 @@ with st.container(border=True):
     with st.expander("Universal record schema", expanded=True):
         st.write("Define fields for repeated items using field_name: alias one, alias two. Leave blank to use built-in fields.")
         schema_text = st.text_area("Custom fields and label aliases", value="", height=100, placeholder="closing_date: deadline, apply by\\nsector: sector, industry\\nannual_value: GDP, gross domestic product")
-        min_records = st.number_input("Minimum repeated items", min_value=2, max_value=10, value=2)
+        min_records = st.number_input("Minimum items in repeated HTML groups", min_value=2, max_value=10, value=2, help="This threshold applies only to repeated cards, tables and JSON-LD arrays. Standalone detail pages can still produce one evidence-backed opportunity record.")
         max_records = st.number_input("Maximum extracted items per page", min_value=1, max_value=500, value=200)
 
     with st.expander("Research classification and duplicate review"):
@@ -270,6 +271,7 @@ if records:
     html_page_records = [record for record in records if record.get("document_type") == "html"]
     schema_for_run = st.session_state.get("record_schema", {})
     generic_records = []
+    single_page_source_urls = set()
     for page in html_page_records:
         html_source = page.get("_rendered_html") or page.get("_source_html") or ""
         generic_records.extend(extract_html_records(
@@ -279,10 +281,31 @@ if records:
             min_records=st.session_state.get("min_repeated_records", 2),
             max_records=st.session_state.get("max_repeated_records", 200),
         ))
+        # A detail page may represent one complete opportunity without any
+        # repeated cards. Extract it independently of the repeated-item threshold.
+        single_page_record = extract_single_page_opportunity(page, schema=schema_for_run)
+        if single_page_record:
+            # Keep one canonical page-level candidate and avoid a second,
+            # fragmentary narrative candidate from the same HTML page.
+            page_url = single_page_record["source_url"]
+            single_page_source_urls.add(page_url)
+            generic_records = [
+                existing for existing in generic_records
+                if not (
+                    existing.get("source_url") == page_url
+                    and str(existing.get("job_title") or existing.get("title") or "").casefold()
+                    == str(single_page_record.get("job_title") or "").casefold()
+                )
+            ]
+            generic_records.append(single_page_record)
     # Deterministic narrative extraction: only explicit labelled values are promoted.
     narrative_documents = [
         record for record in records
         if record.get("document_type") in {"html", "pdf", "docx", "pptx", "txt", "markdown"}
+        and not (
+            record.get("document_type") == "html"
+            and record.get("source_url") in single_page_source_urls
+        )
     ]
     for document in narrative_documents:
         if len(generic_records) >= 2000:
@@ -578,9 +601,10 @@ if records:
                     st.caption("Duplicate candidates remain in the dataset and exports until a reviewer decides whether they represent the same item.")
             st.dataframe(generic_df, use_container_width=True, hide_index=True)
             st.download_button("Download universal records (CSV)", records_to_csv(generic_records).encode("utf-8-sig"), "webscout_universal_records.csv", "text/csv", use_container_width=True)
+            st.download_button("Download universal records (TSV)", records_to_tsv(generic_records).encode("utf-8"), "webscout_universal_records.tsv", "text/tab-separated-values", use_container_width=True)
             st.download_button("Download universal records (JSON)", json_dumps_preserving_numbers(generic_records, ensure_ascii=False, indent=2).encode("utf-8"), "webscout_universal_records.json", "application/json", use_container_width=True)
         else:
-            st.info("No supported repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
+            st.info("No supported universal records or repeated HTML structures, HTML tables, JSON-LD arrays or tabular document structures were detected. This does not mean the source contains no useful information.")
 
     with tabs[2]:
         if observations:
