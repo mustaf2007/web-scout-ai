@@ -16,6 +16,7 @@ The Streamlit workspace includes a responsive visual system with four selectable
 - Optional Playwright/Chromium rendering for JavaScript-dependent HTML pages. It is opt-in; static HTTP extraction remains the default.
 - robots.txt policy checks. The host is paused whenever the robots policy cannot be verified, including 401/403/429, other ambiguous 4xx/5xx responses, redirects, and server/network failures. Only an explicitly missing robots.txt resource (404/410) is treated as having no published rules.
 - Public sitemap discovery from Sitemap directives in robots.txt, including bounded sitemap-index traversal. RSS/Atom feeds mistakenly listed as sitemap resources are recognized and their entry links are treated as feed discovery candidates.
+- Each collection run accepts **1–10 starting URLs**. Discovered page links, feed entries and sitemap URLs are governed separately by the configured page/depth limits and do not count as user-supplied starting URLs.
 - Three discovery scopes: **Starting URLs only**, **Relevant pages only** (default; lexical URL-path matching against research keywords), and **All same-host pages**. Relevant mode is a URL-keyword heuristic, not semantic ranking; pages with generic URLs may be omitted.
 - RSS 2.0 and Atom feed discovery from advertised alternate links.
 - Collection of user-supplied or publicly linked JSON endpoints without assuming undocumented schemas.
