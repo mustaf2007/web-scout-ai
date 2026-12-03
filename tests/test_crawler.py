@@ -40,7 +40,10 @@ def test_crawler_rejects_starting_url_counts_outside_release_limit(urls, message
         crawler.run(urls, ExtractionPlan())
 
 
-def test_crawler_ignores_blank_start_url_lines_when_counting():
+def test_crawler_ignores_blank_start_url_lines_when_counting(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
     crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=FakeClient(), sleep=lambda _: None)
 
     records = crawler.run(["  ", "", "https://example.com/"], ExtractionPlan(fields=["title"]))
