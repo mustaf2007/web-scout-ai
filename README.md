@@ -4,6 +4,10 @@ WebScout AI is a research-oriented public-web collection and document-extraction
 
 It is designed to maximize coverage of publicly accessible resources—not to bypass authentication, paywalls, CAPTCHAs, anti-bot controls, robots restrictions or other access protections. No crawler can guarantee access to every website.
 
+## Universal platform direction
+
+WebScout is designed as a **domain-agnostic extraction platform**. Its core responsibility is to preserve and extract source content across supported formats; optional domain-specific interpretation must remain a separate layer. The current architecture, verified capabilities, known gaps, canonical result principles and phased implementation acceptance criteria are documented in the [Universal Extraction Platform Roadmap](docs/universal-extraction-platform-roadmap.md). The roadmap distinguishes implemented capabilities from planned work and does not claim universal access or perfect extraction.
+
 ## Visual design and themes
 
 The Streamlit workspace includes a responsive visual system with four selectable palettes: **Light**, **Dark**, **Ocean Blue** and **Emerald**. Choose a palette from **Appearance → Color theme** in the sidebar. The selection is retained during the active Streamlit session and styles the workspace shell, navigation, forms, metrics, tabs, alerts, expanders and data views. Light is the default theme. The interface uses a consistent spacing, typography, border, contrast and accent-color system, with a compact layout for smaller screens.
