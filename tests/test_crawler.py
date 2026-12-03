@@ -708,7 +708,7 @@ def test_relevant_discovered_documents_jump_ahead_of_sitemap_backlog(monkeypatch
         def get(self, url, **kwargs):
             self.requested.append(url)
             if url.endswith("/robots.txt"):
-                return Response("User-agent: *\\nAllow: /\\nSitemap: https://mof.example/sitemap.xml")
+                return Response("User-agent: *\nAllow: /\nSitemap: https://mof.example/sitemap.xml")
             if url.endswith("/sitemap.xml"):
                 return Response(sitemap, "application/xml")
             if url == root:
