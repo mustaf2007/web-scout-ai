@@ -669,3 +669,82 @@ def test_relevant_crawl_follows_opaque_pdf_document_link(monkeypatch):
 
     assert pdf_url in client.requested
     assert any(record.get("source_url") == pdf_url and record.get("document_type") == "pdf" for record in records)
+
+
+
+def test_relevant_discovered_documents_jump_ahead_of_sitemap_backlog(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    root = "https://mof.example/"
+    archive = "https://mof.example/publications/annual-budget"
+    pdf = "https://mof.example/storage/opaque/2027.pdf"
+    sitemap = (
+        b"<urlset>"
+        b"<url><loc>https://mof.example/publications/annual-budget</loc></url>"
+        b"<url><loc>https://mof.example/publications/budget-guidance</loc></url>"
+        b"<url><loc>https://mof.example/publications/budget-execution</loc></url>"
+        b"<url><loc>https://mof.example/publications/budget-reviews</loc></url>"
+        b"</urlset>"
+    )
+    archive_html = (
+        '<html><head><title>Annual Budget</title></head><body>'
+        '<h1>Annual Budget</h1><a href="/storage/opaque/2027.pdf">Approved Budget 2027</a>'
+        '</body></html>'
+    )
+
+    class Response:
+        is_redirect = False
+        def __init__(self, body, content_type="text/html", status=200):
+            self.content = body if isinstance(body, bytes) else body.encode()
+            self.text = self.content.decode("utf-8", errors="replace")
+            self.headers = {"content-type": content_type}
+            self.status_code = status
+        def raise_for_status(self):
+            pass
+
+    class Client:
+        def __init__(self):
+            self.requested = []
+        def get(self, url, **kwargs):
+            self.requested.append(url)
+            if url.endswith("/robots.txt"):
+                return Response("User-agent: *\\nAllow: /\\nSitemap: https://mof.example/sitemap.xml")
+            if url.endswith("/sitemap.xml"):
+                return Response(sitemap, "application/xml")
+            if url == root:
+                return Response("<html><head><title>MoF</title></head><body>Home</body></html>")
+            if url == archive:
+                return Response(archive_html)
+            if url == pdf:
+                return Response(b"%PDF-fixture", "application/pdf")
+            if url.endswith("/publications/budget-guidance") or url.endswith("/publications/budget-execution") or url.endswith("/publications/budget-reviews"):
+                return Response("<html><title>Budget archive</title><body>Budget</body></html>")
+            raise AssertionError(f"Unexpected URL requested: {url}")
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    monkeypatch.setattr(
+        crawler_module,
+        "extract_pdf_document",
+        lambda content, url, **kwargs: {
+            "source_url": url, "document_type": "pdf", "title": "Approved Budget 2027",
+            "page_count": 1, "statistical_observations": [],
+        },
+    )
+    client = Client()
+    crawler = Crawler(
+        CrawlConfig(max_pages=3, max_depth=2, discovery_mode="relevant"),
+        client=client,
+        sleep=lambda _: None,
+    )
+    records = crawler.run(
+        [root],
+        ExtractionPlan(
+            goal="Collect official government annual budget documents",
+            fields=["title", "description", "headings", "text"],
+            goal_terms=["government", "budget", "annual"],
+        ),
+    )
+
+    assert archive in client.requested
+    assert pdf in client.requested
+    assert any(r.get("source_url") == pdf and r.get("document_type") == "pdf" for r in records)
