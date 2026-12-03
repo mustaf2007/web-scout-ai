@@ -502,4 +502,27 @@ def extract_response(
         "content_type": mime or "unknown",
         "extraction_method": record["extraction_method"],
     }
+    # Add a stable, domain-neutral envelope while retaining every legacy field.
+    # Detection evidence is explanatory metadata, not a claim of perfect certainty.
+    from .contracts import ExtractionResult
+
+    evidence = []
+    if mime:
+        evidence.append(f"HTTP Content-Type: {mime}")
+    if suffix:
+        evidence.append(f"URL extension: {suffix}")
+    if content.startswith(b"%PDF-"):
+        evidence.append("File signature: PDF")
+    elif prefix.lower().startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
+        evidence.append("File signature: HTML-like markup")
+    elif prefix.startswith((b"{", b"[")):
+        evidence.append("File signature: JSON-like leading token")
+    if not evidence:
+        evidence.append("Format selected using parser fallback rules")
+    canonical = ExtractionResult.from_legacy_record(
+        record,
+        content_type=mime or "unknown",
+        detection_evidence=evidence,
+    )
+    record["extraction_result"] = canonical.model_dump(mode="json")
     return record
