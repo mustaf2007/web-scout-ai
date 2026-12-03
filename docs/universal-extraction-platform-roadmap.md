@@ -150,3 +150,17 @@ A fixture may represent multiple domains, but the suite must not rely on one sit
 ## First implementation slice
 
 The first code-focused change should introduce the canonical extraction contracts and capability registry, then adapt one representative parser from each major family behind the same contract. Add regression tests before migrating the remaining parsers. This creates a stable foundation for improving extraction quality without coupling the platform to any single subject area.
+
+
+## Implemented foundation in PR #50
+
+The first code slice adds:
+
+- `webscout/contracts.py`: Pydantic canonical source, text-block, table, generic-record and extraction-result models.
+- `webscout/capabilities.py`: a registry of the 12 currently implemented format families and their parser identifiers.
+- `webscout/engines.py`: every successful format route now attaches an `extraction_result` canonical envelope while retaining the existing legacy top-level fields for backward compatibility.
+- `tests/test_universal_contracts.py`: contract tests for HTML, PDF, CSV and DOCX plus registry coverage.
+
+The envelope keeps collection, extraction, completeness, automated validation and human-review states distinct. Original text is retained in the canonical output. Existing parser tables are represented as tables with source-location hints where available. Detection evidence reports the MIME type, URL extension and selected simple signatures; it is explanatory and does not imply certainty.
+
+This is a compatibility foundation, not completion of all roadmap phases. In particular, generic records are not yet automatically populated from every parser's existing record-specific structures; image assets are not downloaded or archived as first-class objects; language identification is not calibrated; advanced table reconstruction and new format adapters remain separate work. The capability registry describes current adapter families and should be extended only alongside implementation and tests.
