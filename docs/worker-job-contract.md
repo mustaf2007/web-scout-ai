@@ -1,6 +1,6 @@
 # Worker job contract
 
-The first worker contract is implemented in `webscout.worker_contract.CollectionJob`.
+The versioned worker contracts are implemented in `webscout.worker_contract.CollectionJob` and `webscout.worker_contract.CollectionResult`.
 It is a strict, versioned Pydantic schema intended for a future authenticated queue or
 job API. It is not a queue, API, worker process, or network security boundary.
 
@@ -11,7 +11,7 @@ job API. It is not a queue, API, worker process, or network security boundary.
 - Bounded page, depth, delay, timeout and response-byte limits.
 - Robots enforcement and same-host-only collection are mandatory.
 - Extraction fields, selectors and goal terms are bounded and validated.
-- Unknown fields are rejected; browser rendering and OCR are explicitly disabled.
+- Unknown fields are rejected; browser rendering and OCR are explicitly disabled.\n- Worker results require a matching job UUID, timezone-aware completion time, bounded records/logs, and a source URL on every record.\n- Result status is explicit (`succeeded`, `partial`, or `failed`); failed results cannot silently carry collected records. Serialized results are capped at 25 MB.
 
 URL validation in this schema is syntax/literal-IP preflight only. It deliberately
 does not perform DNS resolution because validation-time DNS is not sufficient to
