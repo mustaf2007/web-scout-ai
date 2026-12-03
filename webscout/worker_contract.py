@@ -105,3 +105,49 @@ class CollectionJob(_StrictModel):
         if not self.extraction.fields:
             raise ValueError("At least one extraction field is required.")
         return self
+
+
+
+class CollectionResult(_StrictModel):
+    """Bounded result envelope returned by a future isolated collection worker."""
+
+    schema_version: Literal[1] = 1
+    job_id: UUID
+    completed_at: datetime
+    status: Literal["succeeded", "partial", "failed"]
+    records: list[dict[str, object]] = Field(default_factory=list, max_length=50)
+    logs: list[Annotated[str, Field(max_length=2_000)]] = Field(default_factory=list, max_length=500)
+
+    @field_validator("completed_at")
+    @classmethod
+    def require_completion_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("completed_at must include a timezone.")
+        return value
+
+    @field_validator("records")
+    @classmethod
+    def validate_record_sources(cls, values: list[dict[str, object]]) -> list[dict[str, object]]:
+        for index, record in enumerate(values):
+            source_url = record.get("source_url")
+            if not isinstance(source_url, str) or not source_url.strip():
+                raise ValueError(f"Record {index} must include a non-empty source_url.")
+            try:
+                # This validates the returned source reference's shape only.
+                # It does not authorize or perform a network request.
+                validate_public_url(source_url, resolve_dns=False)
+            except UnsafeURLError as exc:
+                raise ValueError(f"Record {index} has an unsafe source_url: {exc}") from exc
+        return values
+
+    @model_validator(mode="after")
+    def enforce_result_bounds(self) -> "CollectionResult":
+        if self.status == "failed" and self.records:
+            raise ValueError("A failed result cannot contain collected records; use partial.")
+        try:
+            payload = self.model_dump_json().encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Result must contain JSON-serializable data.") from exc
+        if len(payload) > 25_000_000:
+            raise ValueError("Serialized result exceeds the 25 MB contract limit.")
+        return self
