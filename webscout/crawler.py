@@ -20,6 +20,7 @@ from .quality import validate_extraction_record
 from .research_quality import extract_requested_year_window, prioritize_urls_by_date
 
 USER_AGENT = "WebScoutAI/0.1 (+https://github.com/)"
+MAX_START_URLS = 10
 
 
 def _next_world_bank_page(record: dict) -> str | None:
@@ -305,6 +306,18 @@ class Crawler:
         ocr_images: bool = False,
         ocr_image_max_pages: int = 5,
     ) -> list[dict]:
+        # Enforce the starting-URL cap at the crawler boundary as well as in
+        # the Streamlit form, so direct Python/API callers cannot bypass it.
+        if any(not isinstance(raw, str) for raw in start_urls):
+            raise ValueError("Starting URLs must be strings.")
+        normalized_start_urls = [raw.strip() for raw in start_urls if raw.strip()]
+        if not normalized_start_urls:
+            raise ValueError("Provide at least one starting URL.")
+        if len(normalized_start_urls) > MAX_START_URLS:
+            raise ValueError(
+                f"For this release, provide no more than {MAX_START_URLS} starting URLs per run."
+            )
+
         owned_client = self._client is None
         client = self._client or httpx.Client(
             headers={
@@ -316,7 +329,7 @@ class Crawler:
         )
         self._client = client
         queue = deque()
-        for raw in start_urls:
+        for raw in normalized_start_urls:
             try:
                 safe = validate_public_url(raw)
                 queue.append((safe, 0))

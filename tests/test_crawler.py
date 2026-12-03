@@ -5,6 +5,53 @@ from webscout.crawler import Crawler
 from webscout.models import CrawlConfig, ExtractionPlan
 
 
+
+def test_crawler_accepts_ten_starting_urls(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=FakeClient(), sleep=lambda _: None)
+    urls = [f"https://example{i}.com/" for i in range(10)]
+
+    records = crawler.run(urls, ExtractionPlan(fields=["title"]))
+
+    assert len(records) == 1
+
+
+@pytest.mark.parametrize(
+    "urls, message",
+    [
+        ([], "at least one starting URL"),
+        ([f"https://example{i}.com/" for i in range(11)], "no more than 10 starting URLs"),
+    ],
+)
+def test_crawler_rejects_starting_url_counts_outside_release_limit(urls, message):
+    class NoRequestClient:
+        def get(self, *args, **kwargs):
+            raise AssertionError("Validation must happen before any network request.")
+
+    crawler = Crawler(
+        CrawlConfig(max_pages=10, max_depth=0),
+        client=NoRequestClient(),
+        sleep=lambda _: None,
+    )
+
+    with pytest.raises(ValueError, match=message):
+        crawler.run(urls, ExtractionPlan())
+
+
+def test_crawler_ignores_blank_start_url_lines_when_counting(monkeypatch):
+    import webscout.crawler as crawler_module
+
+    monkeypatch.setattr(crawler_module, "validate_public_url", lambda value: value)
+    crawler = Crawler(CrawlConfig(max_pages=1, max_depth=0), client=FakeClient(), sleep=lambda _: None)
+
+    records = crawler.run(["  ", "", "https://example.com/"], ExtractionPlan(fields=["title"]))
+
+    assert len(records) == 1
+
+
+
 class FakeResponse:
     status_code = 200
     headers = {"content-type": "text/html; charset=utf-8"}

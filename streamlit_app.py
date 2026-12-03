@@ -6,7 +6,7 @@ import shutil
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import pandas as pd
 import streamlit as st
-from webscout.crawler import Crawler
+from webscout.crawler import Crawler, MAX_START_URLS
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
@@ -148,10 +148,15 @@ with st.container(border=True):
     )
     st.caption("The objective guides deterministic keyword matching and extraction planning. The evidence summary is generated from collected counts; it does not automatically produce AI-authored analysis or enforce arbitrary instructions in this text.")
     urls_text = st.text_area(
-        "Starting URLs · one per line",
+        f"Starting URLs · one per line (maximum {MAX_START_URLS})",
         placeholder="https://example.org/research",
         height=110,
-        help="Use public HTTP or HTTPS pages, feeds, APIs or direct document links.",
+        help=f"Enter 1–{MAX_START_URLS} public HTTP or HTTPS pages, feeds, APIs or direct document links.",
+    )
+    entered_start_urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
+    st.caption(
+        f"{len(entered_start_urls)} / {MAX_START_URLS} starting URLs entered. "
+        "Discovered links and sitemap URLs do not count toward this limit."
     )
     with st.expander("Advanced extraction settings"):
         selected_fields = st.multiselect("HTML fields", ["title", "description", "headings", "text", "links", "tables", "canonical", "meta"], default=["title", "description", "headings", "text", "tables"])
@@ -193,8 +198,8 @@ if st.button("Start collection", type="primary", use_container_width=True):
         st.error("Select at least one installed OCR language.")
     elif not urls:
         st.error("Enter at least one URL.")
-    elif len(urls) > 10:
-        st.error("For this release, provide no more than 10 starting URLs per run.")
+    elif len(urls) > MAX_START_URLS:
+        st.error(f"For this release, provide no more than {MAX_START_URLS} starting URLs per run.")
     else:
         try:
             selectors = json.loads(selectors_raw or "{}")
