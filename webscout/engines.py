@@ -18,11 +18,14 @@ def _set_completeness(
     *,
     truncated: bool = False,
     extraction_failed: bool = False,
+    completeness: str = "complete",
 ) -> dict[str, Any]:
     """Attach a consistent, evidence-based completeness contract to parser output."""
     messages = list(warnings or [])
     record["extraction_status"] = "completed_with_warnings" if messages or extraction_failed else "completed"
-    record["completeness_status"] = "partial" if truncated or messages or extraction_failed else "complete"
+    record["completeness_status"] = (
+        "partial" if truncated or messages or extraction_failed else completeness
+    )
     record["is_truncated"] = bool(truncated)
     record["extraction_warnings"] = messages
     return record
@@ -494,7 +497,10 @@ def extract_response(
             if len(str(record.get("text", ""))) > 60000:
                 truncated = True
                 warnings.append("Combined image OCR text output was capped at 60,000 characters.")
-        record = _set_completeness(record, warnings, truncated=truncated)
+        # A fallback confirms extraction ran, but cannot certify completeness without parser evidence.
+        record = _set_completeness(
+            record, warnings, truncated=truncated, completeness="unknown"
+        )
     record["content_type"] = mime or "unknown"
     record["extraction_method"] = record.get("extraction_method", method)
     record["provenance"] = {
@@ -502,4 +508,27 @@ def extract_response(
         "content_type": mime or "unknown",
         "extraction_method": record["extraction_method"],
     }
+    # Add a stable, domain-neutral envelope while retaining every legacy field.
+    # Detection evidence is explanatory metadata, not a claim of perfect certainty.
+    from .contracts import ExtractionResult
+
+    evidence = []
+    if mime:
+        evidence.append(f"HTTP Content-Type: {mime}")
+    if suffix:
+        evidence.append(f"URL extension: {suffix}")
+    if content.startswith(b"%PDF-"):
+        evidence.append("File signature: PDF")
+    elif prefix.lower().startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
+        evidence.append("File signature: HTML-like markup")
+    elif prefix.startswith((b"{", b"[")):
+        evidence.append("File signature: JSON-like leading token")
+    if not evidence:
+        evidence.append("Format selected using parser fallback rules")
+    canonical = ExtractionResult.from_legacy_record(
+        record,
+        content_type=mime or "unknown",
+        detection_evidence=evidence,
+    )
+    record["extraction_result"] = canonical.model_dump(mode="json")
     return record
