@@ -37,7 +37,9 @@ def test_playwright_renders_javascript_from_a_local_fixture(monkeypatch):
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/"
 
-    # The local fixture is intentionally allowed only inside this isolated test.
+    # This test uses a loopback-only fixture and explicitly opts in for the test process.
+    # Production deployments must not set this flag without verified network egress isolation.
+    monkeypatch.setenv("WEBSCOUT_BROWSER_EGRESS_ISOLATED", "1")
     monkeypatch.setattr("webscout.browser.validate_public_url", lambda value: value)
     try:
         result = render_javascript_page(
