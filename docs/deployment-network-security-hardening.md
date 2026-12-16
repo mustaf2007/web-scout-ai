@@ -66,3 +66,7 @@ Use a controlled test domain and isolated test network. Do not probe third-party
 The repository's URL validator and browser routing provide useful application-level safeguards. They do **not** implement or prove connection-time egress enforcement, DNS pinning, or deployment isolation. The hosted Streamlit environment has not been audited for these controls. Until deployment evidence is recorded, treat arbitrary untrusted URL collection as a security limitation and keep the product restricted to controlled, human-reviewed use.
 
 This document is a deployment checklist, not a claim that these controls are already configured.
+
+## Browser fail-closed application guard
+
+The application now requires an explicit `WEBSCOUT_BROWSER_EGRESS_ISOLATED=1` deployment setting before JavaScript rendering can be enabled. The setting is an operator attestation, not an enforcement mechanism: do not set it unless the actual browser worker is isolated and its outbound IPv4/IPv6 destinations are restricted at connection time, including redirects and subresources. The default is disabled. This guard does not solve DNS rebinding for the ordinary HTTP crawler; connection-time egress enforcement remains a release blocker for arbitrary untrusted URLs.
