@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import pandas as pd
 import streamlit as st
 from webscout.crawler import Crawler
+from webscout.browser import browser_egress_isolation_enabled
 from webscout.documents import get_available_ocr_languages
 from webscout.models import CrawlConfig
 from webscout.schema import parse_record_schema, parse_json_field_mapping
@@ -78,16 +79,19 @@ with st.sidebar:
     st.caption("Public HTTP(S) pages and supported public documents only. Private/local addresses are blocked.")
     st.caption("Document extraction depends on the format, file size, server response and whether the content is machine-readable. Scanned-PDF and raster-image OCR are available as optional experimental modes.")
     browser_available = importlib.util.find_spec("playwright") is not None
+    browser_egress_isolated = browser_egress_isolation_enabled()
     render_javascript = st.checkbox(
         "Render JavaScript pages (experimental)",
         value=False,
-        disabled=not browser_available,
-        help="Uses an isolated Chromium session for HTML pages. Redirects, cross-host resources, images, media and fonts are blocked.",
+        disabled=not (browser_available and browser_egress_isolated),
+        help="Enabled only when the deployment explicitly attests that Chromium is protected by verified connection-time network egress controls.",
     )
     if not browser_available:
         st.caption("Browser engine unavailable: install the optional Playwright dependency to enable this mode.")
+    elif not browser_egress_isolated:
+        st.caption("JavaScript rendering is locked. Verify network-level egress isolation for the browser worker before setting WEBSCOUT_BROWSER_EGRESS_ISOLATED=1.")
     else:
-        st.caption("Browser mode is opt-in, slower, and limited to approved same-host public resources.")
+        st.caption("Browser mode is opt-in and remains subject to the isolated worker's enforced outbound network policy.")
     ocr_dependencies_available = (
         importlib.util.find_spec("fitz") is not None
         and importlib.util.find_spec("pytesseract") is not None

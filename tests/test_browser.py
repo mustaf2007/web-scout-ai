@@ -1,6 +1,11 @@
 import pytest
 
-from webscout.browser import browser_request_block_reason
+from webscout.browser import (
+    BrowserEngineUnavailable,
+    browser_egress_isolation_enabled,
+    browser_request_block_reason,
+    render_javascript_page,
+)
 from webscout.safety import validate_public_url
 
 
@@ -49,3 +54,25 @@ def test_browser_request_limit_is_inclusive(monkeypatch):
         request_count=100,
         max_requests=100,
     ) is None
+
+
+def test_browser_egress_isolation_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("WEBSCOUT_BROWSER_EGRESS_ISOLATED", raising=False)
+    assert browser_egress_isolation_enabled() is False
+
+
+def test_browser_egress_isolation_requires_explicit_attestation(monkeypatch):
+    monkeypatch.setenv("WEBSCOUT_BROWSER_EGRESS_ISOLATED", "true")
+    assert browser_egress_isolation_enabled() is True
+
+
+def test_browser_render_fails_closed_without_egress_isolation(monkeypatch):
+    monkeypatch.delenv("WEBSCOUT_BROWSER_EGRESS_ISOLATED", raising=False)
+    with pytest.raises(BrowserEngineUnavailable, match="connection-time egress isolation"):
+        render_javascript_page(
+            "https://example.org/",
+            timeout_seconds=10,
+            max_html_bytes=100_000,
+            allowed_hosts={"example.org"},
+            robots_allowed=lambda _url: True,
+        )
