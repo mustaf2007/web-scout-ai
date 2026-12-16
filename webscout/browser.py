@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,18 @@ from .safety import UnsafeURLError, validate_public_url
 
 class BrowserEngineUnavailable(RuntimeError):
     """Raised when Playwright or its Chromium browser cannot be installed."""
+
+
+def browser_egress_isolation_enabled() -> bool:
+    """Require an explicit deployment attestation before launching Chromium.
+
+    URL validation inside the application cannot prevent DNS rebinding or enforce
+    connection-time destination policy. This flag must only be enabled after the
+    browser worker is covered by verified network-level egress enforcement.
+    """
+    return os.environ.get("WEBSCOUT_BROWSER_EGRESS_ISOLATED", "").strip().lower() in {
+        "1", "true", "yes"
+    }
 
 
 _BLOCKED_RESOURCE_TYPES = {"image", "media", "font"}
@@ -75,6 +88,14 @@ def render_javascript_page(
     Redirects are disabled at the request layer. The caller may resolve a public
     redirect with its existing HTTP client first, then pass the final URL here.
     """
+    if not browser_egress_isolation_enabled():
+        raise BrowserEngineUnavailable(
+            "JavaScript rendering is disabled because this deployment has not attested "
+            "verified connection-time egress isolation for Chromium. Configure and test "
+            "the browser worker's network boundary before setting "
+            "WEBSCOUT_BROWSER_EGRESS_ISOLATED=1."
+        )
+
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
